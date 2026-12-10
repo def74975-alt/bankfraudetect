@@ -99,6 +99,62 @@ function botBlocked() {
   sfx.blockedAlarm();
 }
 
+// ── Local Forensic Report Engine (browser-side, zero API cost) ──
+// Generates bank-grade investigation reports from transaction features.
+// Deterministic but context-aware — picks templates by severity & rules.
+function localForensicReport(res, rules, f, blocked) {
+  const inr = n => `₹${(+n || 0).toLocaleString('en-IN')}`;
+  const score = res.risk_score || 0;
+  const triggered = (rules || []).filter(r => r.triggered).map(r => r.code);
+  const clear = (rules || []).filter(r => !r.triggered).map(r => r.code);
+  const sev = score >= 70 ? 'CRITICAL' : score >= 55 ? 'HIGH' : score >= 41 ? 'ELEVATED' : 'LOW';
+
+  const narratives = {
+    SUSPICIOUS_RECEIVER: 'receiver matches a known fraud-network UPI pattern — likely a mule or scam drop account',
+    VALUE_SPIKE: `amount is ${f.amount >= 50000 ? 'a large multiple' : 'significantly above'} the account's typical spend profile (avg ${inr(f.avg_spend)})`,
+    NETWORK_LAYERING: 'payment routes through layered intermediary accounts consistent with money-mule layering',
+    RECEIVER_REPUTATION: 'counterparty shows prior fraud involvement or is a freshly-created high-risk account',
+    FIRST_TIME_RECEIVER: 'payee has no prior transaction history with this account — classic first-contact fraud setup',
+    BALANCE_EXPOSURE: `transaction consumes ${Math.round((f.amount / Math.max(f.balance, 1)) * 100)}% of available balance — maximum-exposure drain attempt`,
+    ROUND_AMOUNT: 'round-figure amount typical of scripted/fixed scam demands rather than organic spending',
+    NIGHT_WINDOW: 'initiated during 00:00–05:00 IST — off-hours window with elevated fraud incidence',
+    VELOCITY_ANOMALY: 'burst of recent transactions suggests account-takeover or coordinated draining',
+  };
+
+  const topReasons = triggered.slice(0, 3).map(c => narratives[c] || c.replace(/_/g, ' ').toLowerCase());
+
+  if (blocked) {
+    return `FORENSIC CASE FILE — ${res.masked_id}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SEVERITY: ${sev}  |  RISK SCORE: ${score}/100  |  VERDICT: BLOCKED
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+TRANSACTION: ${inr(f.amount)} → ${res.receiver_upi || 'unregistered UPI'}
+ACCOUNT: balance ${inr(f.balance)} · avg spend ${inr(f.avg_spend)} · ${f.tx_count ?? '—'} lifetime txns · flags ${f.account_flags ?? 0}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+TRIGGERED (${triggered.length}/${rules.length}):
+${triggered.map(c => `  ✗ ${c} — ${narratives[c] || 'anomalous signal'}`).join('\n')}
+CLEARED (${clear.length}): ${clear.join(', ') || 'none'}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ANALYST NOTE: ${topReasons.join('; ') || 'risk threshold exceeded'}. Pattern consistent with ${score >= 70 ? 'organized fraud operation' : 'opportunistic scam attempt'}. Settlement withheld; sender balance preserved; incident committed to audit ledger and counterparty reputation updated.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FraudGuard AI · on-device forensic engine · zero external API cost`;
+  }
+
+  return `VERIFICATION REPORT — ${res.masked_id}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SEVERITY: ${sev}  |  RISK SCORE: ${score}/100  |  VERDICT: APPROVED
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+TRANSACTION: ${inr(f.amount)} → ${res.receiver_upi || 'unregistered UPI'}
+ACCOUNT: balance ${inr(f.balance)} · avg spend ${inr(f.avg_spend)} · healthy history
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ALL ${rules.length} RULES EVALUATED — ${triggered.length ? triggered.length + ' minor signal(s): ' + triggered.join(', ') : 'no anomalies detected'}
+Signals within tolerance: amount profile, counterparty reputation, timing, velocity.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ANALYST NOTE: Transaction exhibits normal behavioral fingerprint. Funds settled atomically; rolling spend baseline updated. AI forensic escalation bypassed per score-gate policy (≤40).
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FraudGuard AI · on-device forensic engine · zero external API cost`;
+}
+
 // Sound mute toggle
 function initSoundToggle() {
   const soundToggle = document.getElementById('soundToggle');

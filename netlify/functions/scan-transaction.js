@@ -54,6 +54,8 @@ exports.handler = async (event) => {
     receiver_txns: receiverTxns,
     txns_last_hour: txnsLastHour,
     txn_hour: new Date(now + 19800000).getUTCHours(), // IST hour (UTC+5:30)
+    tx_count: account.tx_count || 0, // For learning period check
+    receiver_upi: receiverUpi, // For suspicious receiver check
   };
 
   const { score, flags, rules } = L.evaluate(features);

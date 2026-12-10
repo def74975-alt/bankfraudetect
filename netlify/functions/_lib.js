@@ -17,7 +17,7 @@ let _storeTried = false;
 let _storeError = null;
 const _mem = { accounts: new Map(), txns: new Map(), pool: new Map() }; // gmailHash -> account, maskedId -> txn, uid -> {gmail,claimed_at}
 const POOL_SIZE = 50;
-const INITIAL_BALANCE = 1000000; // ₹10,00,000 (10 lakh) demo balance
+const INITIAL_BALANCE = 40000; // ₹40,000 normal UPI budget
 
 function envKey(name) {
   const v = (process.env[name] || '').trim();
@@ -193,6 +193,11 @@ function normGmail(g) {
 // First 10 claims are fixed demo UIDs (seq 1-10) so live demos can use
 // predictable payee IDs; random UIDs fill the rest (seq 100+).
 const DEMO_UIDS = Array.from({ length: 10 }, (_, i) => `FG-DEMO-${String(i + 1).padStart(4, '0')}`);
+// Suspicious accounts — pre-seeded bad actors for demo (last few UIDs in pool)
+const SUSPICIOUS_UPIS = new Set([
+  'scam.claim@ybl', 'fraud.doubler@wzrd', 'kyc.update@micros',
+  'prize.winner@paytm', 'crypto.doubler@wzrd', 'lottery.claim@upi',
+]);
 
 function genUid() {
   const alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -657,19 +662,22 @@ async function seedHistory(account, accountId) {
 }
 
 // ── Deterministic rule-based scorer — live features only ──
-// Scaled for 10 lakh balances — thresholds catch suspicious amounts
-// without blocking normal payments. Flag money: 30k, 50k, 1L, 5L+
+// Scaled for ₹40k budget — transaction history is the center point.
+// First 3 txns = learning period (VALUE_SPIKE suppressed) to establish baseline.
+// After that, high amounts relative to avg_spend block, small amounts pass.
 const RULE_DEFS = [
-  ['VALUE_SPIKE', 'amount >= 25x live avg_spend OR >= ₹50,000', 35,
-    (f) => f.amount >= Math.max(25 * f.avg_spend, 50000)],
+  ['SUSPICIOUS_RECEIVER', 'receiver UPI is a known scam/fraud account', 40,
+    (f) => SUSPICIOUS_UPIS.has((f.receiver_upi||'').toLowerCase())],
+  ['VALUE_SPIKE', 'amount >= 20x avg_spend OR >= ₹50,000 (after 3 txns)', 35,
+    (f) => f.tx_count >= 3 && f.amount >= Math.max(20 * f.avg_spend, 50000)],
   ['NETWORK_LAYERING', 'downstream_hops >= 3', 35, (f) => f.downstream_hops >= 3],
   ['RECEIVER_REPUTATION', 'receiver age < 14d OR receiver has blocked txns OR account has >=5 prior blocks', 30,
     (f) => f.receiver_age_days < 14 || f.receiver_flags > 0 || f.account_flags >= 5],
   ['FIRST_TIME_RECEIVER', 'receiver UPI has zero prior transactions', 10, (f) => f.receiver_txns === 0],
-  ['BALANCE_EXPOSURE', 'amount > 50% of live balance', 15, (f) => f.balance > 0 && f.amount > 0.5 * f.balance],
+  ['BALANCE_EXPOSURE', 'amount > 60% of live balance', 15, (f) => f.balance > 0 && f.amount > 0.6 * f.balance],
   ['ROUND_AMOUNT', 'round amount >= ₹50,000 (multiple of 1000)', 10, (f) => f.amount >= 50000 && f.amount % 1000 === 0],
   ['NIGHT_WINDOW', 'transaction initiated 00:00–05:00 IST', 10, (f) => f.txn_hour >= 0 && f.txn_hour < 5],
-  ['VELOCITY_ANOMALY', '>=2 transactions in the last hour', 10, (f) => f.txns_last_hour >= 2],
+  ['VELOCITY_ANOMALY', '>=3 transactions in the last hour', 10, (f) => f.txns_last_hour >= 3],
 ];
 const THRESHOLD = 40;
 
@@ -893,12 +901,40 @@ async function adminAccounts() {
       created_at: a.created_at,
     };
   });
+
+  // ── Suspicious Account Detection ──
+  // Analyze transaction history to flag accounts with suspicious patterns
+  const suspicious = [];
+  for (const acc of shaped) {
+    const reasons = [];
+    // High block count
+    if (acc.blocked_count >= 3) reasons.push(`Multiple blocked transactions (${acc.blocked_count})`);
+    // High past flags
+    if (acc.past_flags >= 5) reasons.push(`Account flagged (${acc.past_flags} prior blocks)`);
+    // Low balance + high transaction count (possible draining)
+    if (acc.balance < 5000 && acc.tx_count > 10) reasons.push('Low balance with high transaction volume');
+    // Very high average spend relative to balance
+    if (acc.avg_spend > acc.balance * 0.3) reasons.push('Average spend >30% of balance');
+    // New account with many transactions (possible bot)
+    if (acc.account_age_days < 7 && acc.tx_count > 5) reasons.push('New account with high activity');
+
+    if (reasons.length > 0) {
+      suspicious.push({
+        ...acc,
+        suspicious: true,
+        reasons,
+        severity: acc.blocked_count >= 5 || acc.past_flags >= 10 ? 'HIGH' : acc.blocked_count >= 3 ? 'MEDIUM' : 'LOW',
+      });
+    }
+  }
+
   const totals = {
     accounts: shaped.length,
     transactions: shaped.reduce((s, a) => s + a.tx_count, 0),
     blocked: shaped.reduce((s, a) => s + a.blocked_count, 0),
+    suspicious: suspicious.length,
   };
-  return { accounts: shaped, pool, pool_stats: { total: pool.length, taken, free: pool.length - taken }, totals, feed: await recentGlobalTxns(60) };
+  return { accounts: shaped, suspicious, pool, pool_stats: { total: pool.length, taken, free: pool.length - taken }, totals, feed: await recentGlobalTxns(60) };
 }
 
 module.exports = {

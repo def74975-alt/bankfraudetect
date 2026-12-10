@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS uid_pool (
 """
 
 POOL_SIZE = 50
-INITIAL_BALANCE = 1000000.00  # ₹10,00,000 (10 lakh) demo balance
+INITIAL_BALANCE = 40000.00  # ₹40,000 normal UPI budget
 # First 10 claims are fixed demo UIDs so live demos can use predictable payees.
 DEMO_UIDS = [f"FG-DEMO-{i:04d}" for i in range(1, 11)]
 

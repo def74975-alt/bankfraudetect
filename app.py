@@ -64,22 +64,31 @@ def ai_provider() -> str:
     chain = ai_chain()
     return chain[0] if chain else "offline"
 
+# Suspicious accounts — pre-seeded bad actors for demo
+SUSPICIOUS_UPIS = {
+    'scam.claim@ybl', 'fraud.doubler@wzrd', 'kyc.update@micros',
+    'prize.winner@paytm', 'crypto.doubler@wzrd', 'lottery.claim@upi',
+}
+
 # Deterministic rule-based scorer — every feature is computed live from the
 # ledger (rolling avg_spend, real account age, live blocked counts, receiver
 # history, hourly velocity, balance exposure). Weights are fixed and explainable.
-# Scaled for 10 lakh balances — thresholds catch suspicious amounts
-# without blocking normal payments. Flag money: 30k, 50k, 1L, 5L+
+# Scaled for ₹40k budget — transaction history is the center point.
+# First 3 txns = learning period (VALUE_SPIKE suppressed) to establish baseline.
+# After that, high amounts relative to avg_spend block, small amounts pass.
 RULE_DEFS = [
-    ("VALUE_SPIKE", "amount >= 25x live avg_spend OR >= ₹50,000", 35,
-     lambda f: f["amount"] >= max(25 * f["avg_spend"], 50000)),
+    ("SUSPICIOUS_RECEIVER", "receiver UPI is a known scam/fraud account", 40,
+     lambda f: (f.get("receiver_upi") or "").lower() in SUSPICIOUS_UPIS),
+    ("VALUE_SPIKE", "amount >= 20x avg_spend OR >= ₹50,000 (after 3 txns)", 35,
+     lambda f: f.get("tx_count", 0) >= 3 and f["amount"] >= max(20 * f["avg_spend"], 50000)),
     ("NETWORK_LAYERING", "downstream_hops >= 3", 35,
      lambda f: f["downstream_hops"] >= 3),
     ("RECEIVER_REPUTATION", "receiver age < 14d OR receiver has blocked txns OR account >=5 prior blocks", 30,
      lambda f: f["receiver_age_days"] < 14 or f["receiver_flags"] > 0 or f["account_flags"] >= 5),
     ("FIRST_TIME_RECEIVER", "receiver UPI has zero prior transactions", 10,
      lambda f: f["receiver_txns"] == 0),
-    ("BALANCE_EXPOSURE", "amount > 50% of live balance", 15,
-     lambda f: f["balance"] > 0 and f["amount"] > 0.5 * f["balance"]),
+    ("BALANCE_EXPOSURE", "amount > 60% of live balance", 15,
+     lambda f: f["balance"] > 0 and f["amount"] > 0.6 * f["balance"]),
     ("ROUND_AMOUNT", "round amount >= ₹50,000 (multiple of 1000)", 10,
      lambda f: f["amount"] >= 50000 and f["amount"] % 1000 == 0),
     ("NIGHT_WINDOW", "transaction initiated 00:00–05:00 IST", 10,
@@ -224,6 +233,8 @@ def scan_transaction():
         "receiver_txns": receiver_txns,
         "txns_last_hour": txns_last_hour,
         "txn_hour": int(time.gmtime(time.time() + 19800).tm_hour),  # IST hour
+        "tx_count": account.get("tx_count", 0),  # For learning period
+        "receiver_upi": receiver_upi,  # For suspicious receiver check
     }
 
     risk_score, flags, rules_meta = evaluate_rules(features)
