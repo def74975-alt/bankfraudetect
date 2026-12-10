@@ -396,8 +396,8 @@ async function recordApproved(accountId, txn, amount) {
     _mem.txns.set(txn.masked_id, { ...txn, account_id: accountId, created_at: txn.created_at || Date.now() });
     return;
   }
-  // REDUCED WRITES: Only update account balances, do NOT write approved transaction to Firestore
-  // Approved transactions stay in memory only. Only BLOCKED txns persist for fraud evidence.
+  // Approved txns persist a compact ledger doc so admin feed / CSV export /
+  // receiver reputation see the full mixed ledger (approved + blocked).
   await store.runTx(async (t) => {
     const snap = await t.get(`accounts/${accountId}`);
     if (!snap.exists) throw new Error('account_not_found');
@@ -406,6 +406,7 @@ async function recordApproved(accountId, txn, amount) {
       const rsnap = await t.get(`accounts/${recvId}`);
       if (rsnap.exists) t.update(`accounts/${recvId}`, { balance: +(rsnap.data().balance + amount).toFixed(2), updated_at: Date.now() });
     }
+    t.set(`transactions/${txnDocId()}`, { ...txn, account_id: accountId, created_at: txn.created_at || Date.now() });
   });
 }
 

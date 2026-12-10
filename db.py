@@ -294,9 +294,8 @@ def record_transaction(account_id: int, masked_id: str, sender_account_no: str,
                         "UPDATE accounts SET balance=balance+? WHERE id=?",
                         (amount, recv["id"]),
                     )
-                # REDUCED WRITES: Do NOT persist approved transactions to DB
-                conn.execute("COMMIT")
-                return None
+                # Approved txns persist too — admin feed / CSV export need the
+                # full mixed ledger (approved + blocked) for bank ingest.
             else:
                 # BLOCKED / OVERRIDDEN-source: live past_flags counter
                 conn.execute(

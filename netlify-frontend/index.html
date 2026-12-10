@@ -309,39 +309,30 @@
         </div>
       </div>
 
-      <div class="card p-4 mb-4">
-        <h3 class="font-bold mb-2">UID Pool</h3>
-        <p class="text-xs text-gray-500 mb-3">Taken UIDs show the Gmail that claimed them</p>
-        <div id="uidGrid" class="grid grid-cols-4 gap-2"></div>
-      </div>
-
-      <div class="card p-4">
-        <h3 class="font-bold mb-3">All Accounts</h3>
-        <div class="overflow-x-auto">
-          <table class="w-full text-xs">
-            <thead>
-              <tr class="text-left text-gray-500 border-b">
-                <th class="pb-2">Gmail</th>
-                <th class="pb-2">UID</th>
-                <th class="pb-2 text-right">Balance</th>
-                <th class="pb-2 text-right">Flags</th>
-              </tr>
-            </thead>
-            <tbody id="accountsTable"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- Suspicious Accounts -->
+      <!-- Suspicious Accounts (only when detected) -->
       <div id="suspiciousCard" class="card p-4 hidden mb-4">
         <h3 class="font-bold mb-3 text-red-600">⚠ Suspicious Accounts Detected</h3>
         <div id="suspiciousList" class="space-y-2"></div>
       </div>
 
-      <!-- Bank Fraud Intelligence Dashboard -->
+      <!-- Live Transaction Feed (primary) -->
       <div class="card p-4 mb-4">
-        <h3 class="font-bold mb-3">🏦 Bank Fraud Intelligence</h3>
-        <div class="grid grid-cols-2 gap-3 mb-4">
+        <div class="flex justify-between items-center mb-3">
+          <h3 class="font-bold">Live Transaction Feed</h3>
+          <div class="flex gap-3">
+            <button onclick="exportStatementCSV()" class="text-xs text-emerald-600 font-semibold">⬇ Export CSV</button>
+            <button onclick="loadAdmin()" class="text-xs text-gray-500">Refresh</button>
+          </div>
+        </div>
+        <div id="adminFeed" class="text-xs space-y-2 max-h-96 overflow-y-auto">
+          <p class="text-gray-400">No transactions yet</p>
+        </div>
+      </div>
+
+      <!-- Collapsible: Bank Fraud Intelligence -->
+      <details class="card p-4 mb-4">
+        <summary class="font-bold cursor-pointer select-none">🏦 Bank Fraud Intelligence <span class="text-gray-400 text-xs font-normal">(tap to expand)</span></summary>
+        <div class="grid grid-cols-2 gap-3 mt-4 mb-4">
           <div class="bg-neutral-50 rounded-lg p-3 text-center">
             <p class="text-xs text-gray-500 uppercase">Fraud Attempts Blocked</p>
             <p class="text-2xl font-black text-red-600" id="bankBlocked">0</p>
@@ -365,21 +356,32 @@
             <p class="text-gray-400">No threats detected</p>
           </div>
         </div>
-      </div>
+      </details>
 
-      <!-- Live Transaction Feed -->
-      <div class="card p-4">
-        <div class="flex justify-between items-center mb-3">
-          <h3 class="font-bold">Live Transaction Feed</h3>
-          <div class="flex gap-3">
-            <button onclick="exportStatementCSV()" class="text-xs text-emerald-600 font-semibold">⬇ Export CSV</button>
-            <button onclick="loadAdmin()" class="text-xs text-gray-500">Refresh</button>
-          </div>
+      <!-- Collapsible: UID Pool -->
+      <details class="card p-4 mb-4">
+        <summary class="font-bold cursor-pointer select-none">🆔 UID Pool <span class="text-gray-400 text-xs font-normal">(tap to expand)</span></summary>
+        <p class="text-xs text-gray-500 mt-3 mb-3">Taken UIDs show the Gmail that claimed them</p>
+        <div id="uidGrid" class="grid grid-cols-4 gap-2"></div>
+      </details>
+
+      <!-- Collapsible: All Accounts -->
+      <details class="card p-4">
+        <summary class="font-bold cursor-pointer select-none">👥 All Accounts <span class="text-gray-400 text-xs font-normal">(tap to expand)</span></summary>
+        <div class="overflow-x-auto mt-3">
+          <table class="w-full text-xs">
+            <thead>
+              <tr class="text-left text-gray-500 border-b">
+                <th class="pb-2">Gmail</th>
+                <th class="pb-2">UID</th>
+                <th class="pb-2 text-right">Balance</th>
+                <th class="pb-2 text-right">Flags</th>
+              </tr>
+            </thead>
+            <tbody id="accountsTable"></tbody>
+          </table>
         </div>
-        <div id="adminFeed" class="text-xs space-y-2 max-h-96 overflow-y-auto">
-          <p class="text-gray-400">No transactions yet</p>
-        </div>
-      </div>
+      </details>
       </div><!-- /adminBody -->
     </div>
   </div>
@@ -511,7 +513,10 @@
       <div id="aiActions" class="hidden space-y-1 text-[11px] mb-3"></div>
       <div id="aiNarrative" class="hidden bg-gray-800/60 rounded-xl p-3 text-xs text-gray-300 whitespace-pre-line"></div>
     </div>
-    <button id="aiCloseBtn" onclick="closeAiOverlay()" class="hidden w-full py-3 rounded-xl font-black uppercase tracking-widest bg-white text-black">Got it</button>
+    <div class="hidden gap-2" id="aiBtnRow">
+      <button id="aiCloseBtn" onclick="closeAiOverlay()" class="flex-1 py-3 rounded-xl font-black uppercase tracking-widest bg-white text-black">Got it</button>
+      <button id="aiDownloadBtn" onclick="downloadAiReport()" class="px-4 py-3 rounded-xl font-black uppercase tracking-widest bg-white/10 text-white border border-white/20" title="Download report as file">⬇</button>
+    </div>
   </div>
 </div>
 
@@ -586,7 +591,17 @@ const LOCAL_AI_KEY='fg_local_ai_reports';
 function getLocalTxns(){try{return JSON.parse(localStorage.getItem(LOCAL_TX_KEY)||'[]')}catch(e){return[]}}
 function saveLocalTxns(txns){localStorage.setItem(LOCAL_TX_KEY,JSON.stringify(txns.slice(0,50)))} // Keep last 50
 function getLocalAIReports(){try{return JSON.parse(localStorage.getItem(LOCAL_AI_KEY)||'{}')}catch(e){return{}}}
-function saveLocalAIReport(maskedId,report){const r=getLocalAIReports();r[maskedId]=report;localStorage.setItem(LOCAL_AI_KEY,JSON.stringify(r))}
+let lastReportText='', lastReportId='';
+function saveLocalAIReport(maskedId,report){const r=getLocalAIReports();r[maskedId]=report;localStorage.setItem(LOCAL_AI_KEY,JSON.stringify(r));lastReportText=report;lastReportId=maskedId}
+function downloadAiReport(){
+  const text=lastReportText||(lastReportId?getLocalAIReports()[lastReportId]:'')||$('aiNarrative').innerText;
+  if(!text||!text.trim()){alert('No report available to download yet');return}
+  const blob=new Blob(['FraudGuard AI — Forensic Report\n'+'='.repeat(50)+'\n\n'+text],{type:'text/plain;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=`fraudguard_report_${lastReportId||'txn'}_${new Date().toISOString().slice(0,10)}.txt`;
+  document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(a.href);
+}
 
 async function api(p,b){
   if(USE_FUNCTIONS){
@@ -791,7 +806,7 @@ async function runAiVerification(res,onDone){
   $('aiOverlay').classList.remove('hidden');
   $('aiScanAnim').classList.remove('hidden');
   $('aiBody').classList.add('hidden');
-  $('aiCloseBtn').classList.add('hidden');
+  $('aiBtnRow').classList.add('hidden');
   $('aiNarrative').classList.add('hidden');
   $('aiActions').classList.add('hidden');$('aiActions').innerHTML='';
   $('aiThinking').classList.add('hidden');$('aiThinking').innerHTML='';
@@ -876,7 +891,7 @@ async function runAiVerification(res,onDone){
 
   if(blocked){
     $('aiInner').style.borderColor='#ef4444';
-    $('aiCloseBtn').classList.remove('hidden');
+    $('aiBtnRow').classList.remove('hidden');
     // On-device forensic engine writes instantly (zero API cost).
     // API cascade upgrades the narrative for BLOCKED cases only, 4s cap —
     // the overlay never stalls waiting on free-tier providers.
@@ -949,7 +964,7 @@ async function runAiVerification(res,onDone){
     typeInto($('aiNarrative'),'› '+localReport+'\n\n— via on-device forensic engine (instant) —');
     $('aiActions').classList.remove('hidden');
     $('aiActions').innerHTML=`<div class="think-line text-neutral-300">▸ ✓ Funds settled atomically · avg_spend recomputed · API cascade bypassed (score ≤40 gate)</div>`;
-    $('aiCloseBtn').classList.remove('hidden');
+    $('aiBtnRow').classList.remove('hidden');
   }
 }
 
@@ -961,7 +976,7 @@ async function viewAiReport(maskedId){
   $('aiOverlay').classList.remove('hidden');
   $('aiScanAnim').classList.remove('hidden');
   $('aiBody').classList.add('hidden');
-  $('aiCloseBtn').classList.add('hidden');
+  $('aiBtnRow').classList.add('hidden');
   $('aiNarrative').classList.add('hidden');
   $('aiActions').classList.add('hidden');$('aiActions').innerHTML='';
   $('aiThinking').classList.add('hidden');$('aiThinking').innerHTML='';
@@ -983,7 +998,7 @@ async function viewAiReport(maskedId){
     <div class="flex justify-between rounded-lg px-2.5 py-1.5 bg-rose-500/10 text-rose-300">
       <span class="font-semibold">${c}</span><span class="mono text-[10px]">TRIGGERED</span>
     </div>`).join('')||'<div class="text-neutral-400 text-xs">No rule flags recorded</div>';
-  $('aiCloseBtn').classList.remove('hidden');
+  $('aiBtnRow').classList.remove('hidden');
 
   // Check localStorage for cached AI report first
   const localReports=getLocalAIReports();
@@ -1034,6 +1049,7 @@ Generated by FraudGuard AI • Zero-PII analysis • Live ledger data`;
     saveLocalAIReport(maskedId,finalReport+viaTag);
   }catch(e){
     const finalReport=cachedReport||detailedReport;
+    saveLocalAIReport(maskedId,finalReport);
     $('aiNarrative').classList.remove('hidden');
     typeInto($('aiNarrative'),'› '+finalReport);
   }
