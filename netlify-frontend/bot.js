@@ -78,22 +78,25 @@ function resetBotToIdle(delay = 4500) {
   }, delay);
 }
 
-// Wire input listeners for typing state
-function initBotTypingListeners() {
-  const receiverInput = document.getElementById('receiver');
-  const amountInput = document.getElementById('amount');
+// Bot states synced with AI overlay stages
+function botThinking() {
+  setBotState('thinking', 'ANALYZING...', 'Evaluating fraud rules against live ledger…');
+  sfx.thinkingPulse();
+}
 
-  [receiverInput, amountInput].forEach((input) => {
-    if (!input) return;
-    input.addEventListener('input', () => {
-      sfx.typingBlip();
-      setBotState('typing', 'READING INPUT...', 'Analyzing recipient & amount details...');
-      clearTimeout(typingTimeout);
-      typingTimeout = setTimeout(() => {
-        setBotState('idle', 'AI GUARD ACTIVE', 'Ready to verify transaction.');
-      }, 900);
-    });
-  });
+function botTyping() {
+  setBotState('typing', 'WRITING REPORT...', 'Generating forensic analysis…');
+  sfx.typingBlip();
+}
+
+function botSafe() {
+  setBotState('safe', 'TRANSACTION SAFE', 'Payment verified — funds settled securely.');
+  sfx.safeChime();
+}
+
+function botBlocked() {
+  setBotState('blocked', 'FRAUD DETECTED', 'High risk detected — transaction blocked.');
+  sfx.blockedAlarm();
 }
 
 // Sound mute toggle
@@ -109,10 +112,8 @@ function initSoundToggle() {
 // Initialize bot on DOM ready
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', () => {
-    initBotTypingListeners();
     initSoundToggle();
   });
 } else {
-  initBotTypingListeners();
   initSoundToggle();
 }

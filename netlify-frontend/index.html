@@ -50,8 +50,8 @@
   .shutter-inner{width:40px;height:40px;border-radius:50%;border:4px solid rgba(255,255,255,.5)}
   .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
   .modal-card{background:#fff;border-radius:24px;padding:24px;width:100%;max-width:360px;text-align:center}
-  .result-card{position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:120;display:flex;align-items:center;justify-content:center;padding:24px;backdrop-filter:blur(12px)}
-  .result-inner{background:#111;border-radius:32px;padding:40px;width:100%;max-width:360px;text-align:center;border:4px solid #fff}
+  .result-card{position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:120;display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(12px)}
+  .result-inner{background:#111;border-radius:24px;padding:24px;width:100%;max-width:420px;max-height:90vh;overflow-y:auto;text-align:center;border:3px solid #fff;position:relative}
   .result-inner.error{border-color:#ef4444}
   .balance-display{font-size:28px;font-weight:800;color:#0a0a0a}
   .hidden{display:none!important}
@@ -77,15 +77,15 @@
     --thinking: #3b82f6;
   }
   .bot-card{
-    margin: 16px 16px 8px;
-    background: var(--surface);
-    border-radius: 20px;
-    padding: 14px 18px;
+    margin: 0 0 12px;
+    background: #1a1a1a;
+    border-radius: 16px;
+    padding: 12px 16px;
     display: flex;
     align-items: center;
-    gap: 14px;
-    border: 1px solid var(--border);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.03);
+    gap: 12px;
+    border: 1px solid #333;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
     transition: border-color 0.3s ease, box-shadow 0.3s ease;
   }
   .fg-bot{
@@ -123,7 +123,7 @@
   .bot-card.safe .bot-badge{background: var(--safe)}
   .bot-card.blocked .bot-badge{background: var(--danger)}
   .bot-card.thinking .bot-badge{background: var(--thinking)}
-  .bot-speech{font-size: 0.85rem;color: var(--text);line-height: 1.35;font-weight: 500}
+  .bot-speech{font-size: 0.85rem;color: #e5e5e5;line-height: 1.35;font-weight: 500}
 
   @keyframes botFloat{0%, 100% { transform: translateY(0); }50% { transform: translateY(-4px); }}
   @keyframes eyeBlink{0%, 92%, 100% { transform: scaleY(1); }95% { transform: scaleY(0.1); }}
@@ -148,39 +148,7 @@
   </div>
 </div>
 
-<!-- AI Guardian Bot -->
-<div id="botCard" class="bot-card idle">
-  <div class="bot-wrapper">
-    <svg class="fg-bot" viewBox="0 0 200 180" width="80" height="72">
-      <!-- Antenna -->
-      <line x1="100" y1="52" x2="100" y2="26" stroke="#9aa0a6" stroke-width="6" stroke-linecap="round" />
-      <circle cx="100" cy="20" r="10" fill="#b0b5ba" class="bot-antenna-tip" />
-      <!-- Top Head Bump -->
-      <rect x="78" y="46" width="44" height="14" rx="7" fill="#cfd4d9" />
-      <!-- Side Ears -->
-      <rect x="18" y="84" width="20" height="36" rx="10" fill="#cfd4d9" />
-      <rect x="162" y="84" width="20" height="36" rx="10" fill="#cfd4d9" />
-      <!-- Main Head -->
-      <rect x="28" y="54" width="144" height="96" rx="46" fill="#d8dde2" />
-      <!-- Visor Screen -->
-      <rect x="46" y="72" width="108" height="60" rx="26" fill="#18181b" class="bot-visor" />
-      <!-- Eyes -->
-      <g class="bot-eyes">
-        <circle cx="78" cy="102" r="11" fill="#1ef2e6" class="eye left-eye" />
-        <circle cx="122" cy="102" r="11" fill="#1ef2e6" class="eye right-eye" />
-      </g>
-      <!-- Alert/Expression Overlay (Hidden by default) -->
-      <g class="bot-alert-marks" opacity="0">
-        <path d="M68 92 L88 106 M88 92 L68 106" stroke="#ffffff" stroke-width="4" stroke-linecap="round" />
-        <path d="M112 92 L132 106 M132 92 L112 106" stroke="#ffffff" stroke-width="4" stroke-linecap="round" />
-      </g>
-    </svg>
-  </div>
-  <div class="bot-status-info">
-    <span class="bot-badge" id="botBadge">AI GUARD ACTIVE</span>
-    <p class="bot-speech" id="botSpeech">Ready. Monitoring transaction patterns in real time.</p>
-  </div>
-</div>
+<!-- Content -->
 
 <!-- Content -->
 <div class="content">
@@ -440,6 +408,41 @@
 <!-- AI Verification Overlay — runs after EVERY payment -->
 <div id="aiOverlay" class="result-card hidden">
   <div id="aiInner" class="result-inner" style="border-color:#d4d4d4">
+    <!-- Close button -->
+    <button onclick="closeAiOverlay()" class="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white text-sm font-bold">✕</button>
+    <!-- AI Guardian Bot -->
+    <div id="botCard" class="bot-card idle mb-4">
+      <div class="bot-wrapper">
+        <svg class="fg-bot" viewBox="0 0 200 180" width="80" height="72">
+          <!-- Antenna -->
+          <line x1="100" y1="52" x2="100" y2="26" stroke="#9aa0a6" stroke-width="6" stroke-linecap="round" />
+          <circle cx="100" cy="20" r="10" fill="#b0b5ba" class="bot-antenna-tip" />
+          <!-- Top Head Bump -->
+          <rect x="78" y="46" width="44" height="14" rx="7" fill="#cfd4d9" />
+          <!-- Side Ears -->
+          <rect x="18" y="84" width="20" height="36" rx="10" fill="#cfd4d9" />
+          <rect x="162" y="84" width="20" height="36" rx="10" fill="#cfd4d9" />
+          <!-- Main Head -->
+          <rect x="28" y="54" width="144" height="96" rx="46" fill="#d8dde2" />
+          <!-- Visor Screen -->
+          <rect x="46" y="72" width="108" height="60" rx="26" fill="#18181b" class="bot-visor" />
+          <!-- Eyes -->
+          <g class="bot-eyes">
+            <circle cx="78" cy="102" r="11" fill="#1ef2e6" class="eye left-eye" />
+            <circle cx="122" cy="102" r="11" fill="#1ef2e6" class="eye right-eye" />
+          </g>
+          <!-- Alert/Expression Overlay (Hidden by default) -->
+          <g class="bot-alert-marks" opacity="0">
+            <path d="M68 92 L88 106 M88 92 L68 106" stroke="#ffffff" stroke-width="4" stroke-linecap="round" />
+            <path d="M112 92 L132 106 M132 92 L112 106" stroke="#ffffff" stroke-width="4" stroke-linecap="round" />
+          </g>
+        </svg>
+      </div>
+      <div class="bot-status-info">
+        <span class="bot-badge" id="botBadge">AI GUARD ACTIVE</span>
+        <p class="bot-speech" id="botSpeech">Analyzing transaction…</p>
+      </div>
+    </div>
     <div class="flex items-center justify-center gap-3 mb-4">
       <div class="w-10 h-10 rounded-full bg-neutral-500/20 flex items-center justify-center text-2xl">🤖</div>
       <div class="text-left">
@@ -548,8 +551,7 @@ function showTab(t){
 async function init(){
   const gmail=$('gmail').value.trim();
   if(!gmail||!gmail.includes('@')){$('loginError').textContent='Enter a valid Gmail';$('loginError').classList.remove('hidden');return}
-  setBotState('thinking','CONNECTING...','Authenticating account & claiming UID…');
-  sfx.thinkingPulse();
+  botThinking();
   $('loginBtn').disabled=true;$('loginBtn').textContent='Loading…';
   const res=await api('/account/init',{gmail,uid:$('uidPick').value||null});
   $('loginBtn').disabled=false;$('loginBtn').textContent='Get UPI Account';
@@ -615,8 +617,7 @@ async function pay(){
   if(!amount||amount<=0){$('payResult').innerHTML='<p class="text-red-500 text-sm">Enter valid amount</p>';return}
 
   // Bot: thinking state
-  setBotState('thinking','SCANNING RISK...','Checking behavioral forensics & receiver reputation...');
-  sfx.thinkingPulse();
+  botThinking();
   const scanInterval=setInterval(()=>sfx.thinkingPulse(),320);
 
   $('payBtn').disabled=true;$('payBtn').textContent='Processing…';
@@ -658,14 +659,12 @@ async function pay(){
     $('aiCard').classList.remove('hidden');
     $('aiReport').textContent='Generating forensic analysis…';
     // Bot: blocked state
-    setBotState('blocked','TRANSACTION BLOCKED',`High anomaly risk detected for ₹${amount.toLocaleString('en-IN')} to ${receiver}.`);
-    sfx.blockedAlarm();
+    botBlocked();
   }else{
     $('payResult').innerHTML=`<p class="text-neutral-600 font-bold">SUCCESS — ₹${amount.toLocaleString('en-IN')} sent</p>`;
     $('aiCard').classList.add('hidden');
     // Bot: safe state
-    setBotState('safe','VERIFIED & SENT',`₹${amount.toLocaleString('en-IN')} safely transferred to ${receiver}.`);
-    sfx.safeChime();
+    botSafe();
   }
 
   // AI verification overlay runs after EVERY payment, then receipt
@@ -697,14 +696,17 @@ function closeAiOverlay(){
   clearTimeout(aiTimer);aiTypeToken++;
   $('aiOverlay').classList.add('hidden');
   const cb=aiDoneCb;aiDoneCb=null;cb&&cb();
-  // Reset bot to idle after overlay closes
-  resetBotToIdle(2000);
+  // Bot stays in verdict state inside overlay; reset when overlay reopens
 }
 async function typeInto(el,text){
   const tok=++aiTypeToken;el.textContent='';
+  // Bot: typing state while report generates
+  botTyping();
   for(let i=0;i<text.length;i+=3){
     if(tok!==aiTypeToken)return;
     el.textContent+=text.slice(i,i+3);
+    // Typing sound effect
+    if(Math.random()<0.2)sfx.typingBlip();
     await new Promise(r=>setTimeout(r,14));
   }
 }
@@ -720,8 +722,7 @@ async function runAiVerification(res,onDone){
   $('aiInner').style.borderColor='#d4d4d4';
 
   // Bot: thinking state during scan
-  setBotState('thinking','AI ANALYZING...','Evaluating 8 fraud rules against live ledger…');
-  sfx.thinkingPulse();
+  botThinking();
 
   await new Promise(r=>setTimeout(r,900)); // analysis beat
 
@@ -761,6 +762,8 @@ async function runAiVerification(res,onDone){
     if($('aiOverlay').classList.contains('hidden'))return;
     const d=document.createElement('div');d.className='think-line';d.textContent=s;thinkEl.appendChild(d);
     thinkEl.scrollTop=thinkEl.scrollHeight;
+    // Bot: typing sound while rules stream
+    if(Math.random()<0.3)sfx.typingBlip();
     await new Promise(r=>setTimeout(r,400));
   }
 
@@ -773,11 +776,9 @@ async function runAiVerification(res,onDone){
 
   // Bot: update state based on verdict
   if(blocked){
-    setBotState('blocked','FRAUD DETECTED',`Risk score ${score}/100 exceeded threshold. Account flagged.`);
-    sfx.blockedAlarm();
+    botBlocked();
   }else{
-    setBotState('safe','TRANSACTION SAFE',`Risk score ${score}/100 within tolerance. Transaction approved.`);
-    sfx.safeChime();
+    botSafe();
   }
 
   // Rule-by-rule verification lines — live data, zero AI tokens needed
