@@ -639,6 +639,7 @@ async function runAiVerification(res,onDone){
   }
 
   // ── Stage 2: verdict + rule checklist ──
+  $('aiVerdict').innerHTML = blocked
     ? `<span class="text-rose-400 font-black text-lg">⚠ SUSPICIOUS — ACCOUNT FLAGGED</span>
        <p class="text-xs text-gray-400 mt-1">Score ${score}/100 exceeded safety threshold 40</p>`
     : `<span class="text-neutral-400 font-black text-lg">✓ ACCOUNT VERIFIED</span>
@@ -771,10 +772,10 @@ async function viewAiReport(maskedId){
           try{const ev=JSON.parse(l.slice(6));if(ev.type==='answer')report=(report||'')+ev.text;}catch(e){}}}
     }
     $('aiNarrative').classList.remove('hidden');
-    typeInto($('aiNarrative'],'› '+(report||'Forensic report unavailable for this transaction.')+viaTag);
+    typeInto($('aiNarrative'),'› '+(report||'Forensic report unavailable for this transaction.')+viaTag);
   }catch(e){
     $('aiNarrative').classList.remove('hidden');
-    typeInto($('aiNarrative'],'› Forensic report unavailable for this transaction.');
+    typeInto($('aiNarrative'),'› Forensic report unavailable for this transaction.');
   }
 }
 
