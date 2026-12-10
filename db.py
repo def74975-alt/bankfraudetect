@@ -6,6 +6,7 @@ Invariants enforced here:
 - All balance / avg_spend / transaction writes are atomic via BEGIN IMMEDIATE.
 """
 
+import json
 import os
 import random
 import sqlite3
@@ -23,7 +24,7 @@ CREATE TABLE IF NOT EXISTS accounts (
     gmail TEXT NOT NULL UNIQUE,
     fake_account_no TEXT NOT NULL UNIQUE,
     sim_upi TEXT NOT NULL,
-    balance REAL NOT NULL DEFAULT 10000.00,
+    balance REAL NOT NULL DEFAULT 1000000.00,
     avg_spend REAL NOT NULL DEFAULT 1200.00,
     downstream_hops INTEGER NOT NULL DEFAULT 1,
     account_age_days INTEGER NOT NULL DEFAULT 180,
@@ -48,12 +49,15 @@ CREATE INDEX IF NOT EXISTS idx_tx_masked ON transactions(masked_id);
 CREATE TABLE IF NOT EXISTS uid_pool (
     uid TEXT PRIMARY KEY,
     gmail TEXT UNIQUE,
-    claimed_at REAL
+    claimed_at REAL,
+    seq INTEGER
 );
 """
 
 POOL_SIZE = 50
-INITIAL_BALANCE = 10000.00
+INITIAL_BALANCE = 1000000.00  # ₹10,00,000 (10 lakh) demo balance
+# First 10 claims are fixed demo UIDs so live demos can use predictable payees.
+DEMO_UIDS = [f"FG-DEMO-{i:04d}" for i in range(1, 11)]
 
 
 def _conn():
@@ -70,6 +74,10 @@ def init_db():
     with _write_lock:
         conn = _conn()
         conn.executescript(SCHEMA)
+        try:
+            conn.execute("ALTER TABLE uid_pool ADD COLUMN seq INTEGER")
+        except sqlite3.OperationalError:
+            pass  # column already exists
         conn.commit()
 
 
@@ -91,11 +99,14 @@ def _gen_uid() -> str:
 
 
 def _ensure_pool(conn):
-    """Keep uid_pool topped up to POOL_SIZE unclaimed-or-claimed rows."""
+    """Keep uid_pool topped up to POOL_SIZE rows; demo UIDs (seq 1-10) first."""
+    for i, uid in enumerate(DEMO_UIDS, 1):
+        conn.execute("INSERT OR IGNORE INTO uid_pool (uid, seq) VALUES (?,?)", (uid, i))
     cnt = conn.execute("SELECT COUNT(*) c FROM uid_pool").fetchone()["c"]
     while cnt < POOL_SIZE:
         uid = _gen_uid()
-        conn.execute("INSERT OR IGNORE INTO uid_pool (uid) VALUES (?)", (uid,))
+        conn.execute("INSERT OR IGNORE INTO uid_pool (uid, seq) VALUES (?,?)",
+                     (uid, 100 + cnt))
         cnt += 1
 
 
@@ -114,7 +125,7 @@ def claim_uid(conn, norm: str, preferred: str = None) -> str:
                          (norm, time.time(), pref))
             return pref
     row = conn.execute(
-        "SELECT uid FROM uid_pool WHERE gmail IS NULL ORDER BY uid LIMIT 1"
+        "SELECT uid FROM uid_pool WHERE gmail IS NULL ORDER BY COALESCE(seq,999), uid LIMIT 1"
     ).fetchone()
     if row is None:  # pool exhausted — mint a fresh UID and register it as taken
         uid = _gen_uid()
@@ -131,7 +142,7 @@ def list_pool() -> list:
     conn = _conn()
     _ensure_pool(conn)
     rows = conn.execute(
-        "SELECT uid, gmail, claimed_at FROM uid_pool ORDER BY uid"
+        "SELECT uid, gmail, claimed_at, seq FROM uid_pool ORDER BY COALESCE(seq,999), uid"
     ).fetchall()
     return [{"uid": r["uid"], "gmail": r["gmail"], "claimed": r["gmail"] is not None,
              "claimed_at": r["claimed_at"]} for r in rows]
@@ -163,6 +174,23 @@ def admin_accounts() -> dict:
             "transactions": conn.execute("SELECT COUNT(*) c FROM transactions").fetchone()["c"],
             "blocked": conn.execute("SELECT COUNT(*) c FROM transactions WHERE status='BLOCKED'").fetchone()["c"],
         },
+        "feed": [
+            {
+                "masked_id": r["masked_id"],
+                "sender_account_no": r["sender_account_no"],
+                "receiver": r["receiver_identifier"],
+                "amount": r["amount"],
+                "risk_score": r["risk_score"],
+                "status": r["status"],
+                "flags": json.loads(r["triggered_rules_json"] or "[]"),
+                "created_at": r["created_at"],
+            }
+            for r in conn.execute(
+                """SELECT masked_id, sender_account_no, receiver_identifier, amount,
+                          risk_score, status, triggered_rules_json, created_at
+                   FROM transactions ORDER BY created_at DESC LIMIT 60"""
+            ).fetchall()
+        ],
     }
 
 

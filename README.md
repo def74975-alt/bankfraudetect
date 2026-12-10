@@ -19,7 +19,7 @@ blocked payments.
                      ┌────────────────────────┼────────────────────┐
                      ▼                        ▼                    ▼
                SQLite ledger            Firestore (Spark)    AI analyst (free tier)
-               fraudguard.db            accounts/{sha256}     Groq llama-3.3-70b →
+               fraudguard.db            accounts/{sha256}     NVIDIA NIM → Groq →
                                                            Gemini 2.5 Flash → fallback
                                                            (zero-PII payload)
 ```
@@ -49,9 +49,9 @@ The middleware runs a **failover cascade — NVIDIA → Groq → Gemini → offl
 
 | Provider | Free tier | Where to get a key | Model used |
 |---|---|---|---|
-| **NVIDIA NIM** (first in cascade) | Generous free API credits for prototyping | <https://build.nvidia.com> → sign in → API Keys | tries `meta/llama-3.3-70b-instruct` → `meta/llama-3.1-405b-instruct` → `deepseek-ai/deepseek-r1` |
-| **Groq** | ~30 req/min, 14.4k req/day | <https://console.groq.com/keys> | tries `llama-3.3-70b-versatile` → `openai/gpt-oss-120b` → `llama-3.1-8b-instant` |
-| **Gemini** | Free tier via AI Studio (no billing account needed) | <https://aistudio.google.com/apikey> | tries `gemini-2.5-flash` (with `thinking_config`, thoughts streamed) → `gemini-2.0-flash` |
+| **NVIDIA NIM** (first in cascade) | Generous free API credits for prototyping | <https://build.nvidia.com> → sign in → API Keys | tries `moonshotai/kimi-k3.1-pro` → `z-ai/glm-5.3-flash` → `mistralai/mistral-large-4-1t-a52b` → `google/gemma-3-12b-it` → `nvidia/nemotron-3.5-lightning-30b-a3b` |
+| **Groq** | ~30 req/min, 14.4k req/day | <https://console.groq.com/keys> | tries `openai/gpt-oss-120b` → `openai/gpt-oss-20b` → `llama-3.1-8b-instant` |
+| **Gemini** | Free tier via AI Studio (no billing account needed) | <https://aistudio.google.com/apikey> | tries `gemini-2.5-flash` → `gemini-2.5-flash-lite` → `gemini-2.0-flash-lite` |
 | Offline fallback | — | none | deterministic word-by-word forensic template |
 
 Both providers receive **only** `{masked_id, risk_score, flags}` — the Privacy Shield strips all PII before any prompt is built.

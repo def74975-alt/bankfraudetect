@@ -7,6 +7,7 @@ triggered rule flags. No Gmail, UPI ID, or account number ever reaches Gemini.
 
 import json
 import os
+import re
 import secrets
 import time
 
@@ -25,17 +26,19 @@ GEMINI_MODEL = "gemini-2.5-flash"
 # until one accepts the request ("best available" auto-selection).
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions"  # free credits: build.nvidia.com
 NVIDIA_MODELS = [
-    "meta/llama-3.3-70b-instruct",
-    "meta/llama-3.1-405b-instruct",
-    "deepseek-ai/deepseek-r1",
+    "moonshotai/kimi-k3.1-pro",
+    "z-ai/glm-5.3-flash",
+    "mistralai/mistral-large-4-1t-a52b",
+    "google/gemma-3-12b-it",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
 ]
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"  # free tier: console.groq.com
 GROQ_MODELS = [
-    "llama-3.3-70b-versatile",
     "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
     "llama-3.1-8b-instant",
 ]
-GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"]  # AI Studio free tier
+GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite"]  # AI Studio free tier
 # Failover cascade order (user-specified): NVIDIA → Groq → Gemini → offline.
 PROVIDER_CHAIN = ["nvidia", "groq", "gemini"]
 DECISION_THRESHOLD = 40
@@ -65,16 +68,22 @@ def ai_provider() -> str:
 # ledger (rolling avg_spend, real account age, live blocked counts, receiver
 # history, hourly velocity, balance exposure). Weights are fixed and explainable.
 RULE_DEFS = [
-    ("VALUE_SPIKE", "amount >= 10x live avg_spend", 35,
-     lambda f: f["amount"] >= 10 * f["avg_spend"]),
-    ("NETWORK_LAYERING", "downstream_hops >= 4", 35,
-     lambda f: f["downstream_hops"] >= 4),
-    ("RECEIVER_REPUTATION", "receiver age < 7d OR receiver flags OR repeat-offender account (>=8 blocks)", 30,
-     lambda f: f["receiver_age_days"] < 7 or f["receiver_flags"] > 0 or f["account_flags"] >= 8),
-    ("BALANCE_EXPOSURE", "amount > 50% of live balance", 15,
-     lambda f: f["balance"] > 0 and f["amount"] > 0.5 * f["balance"]),
-    ("VELOCITY_ANOMALY", ">=3 transactions in the last hour", 10,
-     lambda f: f["txns_last_hour"] >= 3),
+    ("VALUE_SPIKE", "amount >= 5x live avg_spend", 35,
+     lambda f: f["amount"] >= 5 * f["avg_spend"]),
+    ("NETWORK_LAYERING", "downstream_hops >= 3", 35,
+     lambda f: f["downstream_hops"] >= 3),
+    ("RECEIVER_REPUTATION", "receiver age < 14d OR receiver has blocked txns OR account >=5 prior blocks", 30,
+     lambda f: f["receiver_age_days"] < 14 or f["receiver_flags"] > 0 or f["account_flags"] >= 5),
+    ("FIRST_TIME_RECEIVER", "receiver UPI has zero prior transactions", 10,
+     lambda f: f["receiver_txns"] == 0),
+    ("BALANCE_EXPOSURE", "amount > 40% of live balance", 15,
+     lambda f: f["balance"] > 0 and f["amount"] > 0.4 * f["balance"]),
+    ("ROUND_AMOUNT", "round amount >= ₹5,000 (multiple of 1000)", 10,
+     lambda f: f["amount"] >= 5000 and f["amount"] % 1000 == 0),
+    ("NIGHT_WINDOW", "transaction initiated 00:00–05:00 IST", 10,
+     lambda f: 0 <= f["txn_hour"] < 5),
+    ("VELOCITY_ANOMALY", ">=2 transactions in the last hour", 10,
+     lambda f: f["txns_last_hour"] >= 2),
 ]
 
 
@@ -212,6 +221,7 @@ def scan_transaction():
         "receiver_flags": receiver_flags,
         "receiver_txns": receiver_txns,
         "txns_last_hour": txns_last_hour,
+        "txn_hour": int(time.gmtime(time.time() + 19800).tm_hour),  # IST hour
     }
 
     risk_score, flags, rules_meta = evaluate_rules(features)
@@ -232,6 +242,18 @@ def scan_transaction():
     if status == "APPROVED":
         firebase_sync.sync_account(db.get_account(account["id"]))
 
+    # If the payee is a registered account, return its REAL post-settlement
+    # balance so the UI can show a true "money received" confirmation.
+    receiver_account = None
+    if status == "APPROVED" and receiver_upi:
+        recv = db.find_account(receiver_upi)
+        if recv and recv["id"] != account["id"]:
+            receiver_account = {
+                "uid": recv["fake_account_no"],
+                "sim_upi": recv["sim_upi"],
+                "balance": round(db.get_account(recv["id"])["balance"], 2),
+            }
+
     fresh = db.get_account(account["id"])
     return jsonify({
         "ok": True,
@@ -249,6 +271,7 @@ def scan_transaction():
         },
         "receiver_upi": receiver_upi,
         "amount": amount,
+        "receiver_account": receiver_account,
         "eval_time_ms": round((time.time() - t0) * 1000, 2),
         "account": _account_payload(fresh),
         "recent_transactions": db.get_recent_transactions(account["id"], limit=8),
@@ -395,11 +418,37 @@ def _gemini_stream(masked_id: str, risk_score: int, flags: list):
     return False
 
 
+_NVIDIA_NONCHAT = re.compile(
+    r"embed|guard|safety|detect|translate|ising|retriever|nvclip|starcoder|gliner|"
+    r"laguna|decider|pplx|ai-synthetic|cosmos|riva|nano-omni|content-safety", re.I)
+_NVIDIA_MODELS_CACHE = None
+
+
+def _nvidia_models() -> list:
+    """Ask NVIDIA's live /models catalog which chat models exist right now —
+    the catalog rotates, so hardcoded ids go EOL. Cached per process."""
+    global _NVIDIA_MODELS_CACHE
+    if _NVIDIA_MODELS_CACHE:
+        return _NVIDIA_MODELS_CACHE
+    try:
+        import requests
+        r = requests.get("https://integrate.api.nvidia.com/v1/models", timeout=8)
+        ids = [m["id"] for m in r.json().get("data", [])]
+        chat = [i for i in ids if i and not _NVIDIA_NONCHAT.search(i)]
+        if chat:
+            _NVIDIA_MODELS_CACHE = chat[:6]
+            return _NVIDIA_MODELS_CACHE
+    except Exception:
+        pass
+    _NVIDIA_MODELS_CACHE = NVIDIA_MODELS
+    return _NVIDIA_MODELS_CACHE
+
+
 def _provider_stream(name: str, masked_id: str, risk_score: int, flags: list):
     """Dispatch to a provider's streaming generator (returns bool via yield-from)."""
     if name == "nvidia":
         return (yield from _openai_stream(masked_id, risk_score, flags,
-                                          NVIDIA_URL, NVIDIA_MODELS, _env_key("NVIDIA_API_KEY"), "nvidia"))
+                                          NVIDIA_URL, _nvidia_models(), _env_key("NVIDIA_API_KEY"), "nvidia"))
     if name == "groq":
         return (yield from _openai_stream(masked_id, risk_score, flags,
                                           GROQ_URL, GROQ_MODELS, _env_key("GROQ_API_KEY"), "groq"))
@@ -444,8 +493,15 @@ def stream_ai_report():
 
 @app.route("/admin/accounts", methods=["GET", "POST"])
 def admin_accounts():
-    """Admin Control view: UID pool claim status + every account + totals."""
-    return jsonify({"ok": True, **db.admin_accounts()})
+    """Admin Control view: UID pool claim status + every account + totals.
+    Password-gated — without it only the public UID pool is returned."""
+    data = request.get_json(silent=True) or {}
+    authed = (data.get("password") or "") == os.environ.get("ADMIN_PASSWORD", "FRD001")
+    payload = db.admin_accounts()
+    if not authed:
+        return jsonify({"ok": True, "authed": False,
+                        "pool": payload["pool"], "pool_stats": payload["pool_stats"]})
+    return jsonify({"ok": True, "authed": True, **payload})
 
 
 @app.get("/admin/backup")

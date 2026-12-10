@@ -17,7 +17,7 @@ let _storeTried = false;
 let _storeError = null;
 const _mem = { accounts: new Map(), txns: new Map(), pool: new Map() }; // gmailHash -> account, maskedId -> txn, uid -> {gmail,claimed_at}
 const POOL_SIZE = 50;
-const INITIAL_BALANCE = 10000;
+const INITIAL_BALANCE = 1000000; // ₹10,00,000 (10 lakh) demo balance
 
 function envKey(name) {
   const v = (process.env[name] || '').trim();
@@ -190,6 +190,10 @@ function normGmail(g) {
 }
 
 // ── Identity: deterministic Gmail → UID claimed from a 50-UID pool ──
+// First 10 claims are fixed demo UIDs (seq 1-10) so live demos can use
+// predictable payee IDs; random UIDs fill the rest (seq 100+).
+const DEMO_UIDS = Array.from({ length: 10 }, (_, i) => `FG-DEMO-${String(i + 1).padStart(4, '0')}`);
+
 function genUid() {
   const alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   const seg = () => Array.from({ length: 4 }, () => alpha[crypto.randomInt(alpha.length)]).join('');
@@ -198,14 +202,28 @@ function genUid() {
 
 async function ensurePool(store) {
   if (!store) {
-    while (_mem.pool.size < POOL_SIZE) _mem.pool.set(genUid(), { gmail: null, claimed_at: null });
+    DEMO_UIDS.forEach((u, i) => { if (!_mem.pool.has(u)) _mem.pool.set(u, { gmail: null, claimed_at: null, seq: i + 1 }); });
+    let guard = 0;
+    while (_mem.pool.size < POOL_SIZE && guard++ < 500) {
+      const u = genUid();
+      if (!_mem.pool.has(u)) _mem.pool.set(u, { gmail: null, claimed_at: null, seq: 100 + _mem.pool.size });
+    }
     return;
   }
-  const docs = await store.queryDocs('uid_pool', [], null, POOL_SIZE + 10);
-  if (docs.length >= POOL_SIZE) return;
-  for (let i = docs.length; i < POOL_SIZE; i++) {
-    const uid = genUid();
-    await store.setDoc(`uid_pool/${uid}`, { uid, gmail: null, claimed_at: null });
+  const docs = await store.queryDocs('uid_pool', [], null, POOL_SIZE + 20);
+  const have = new Set(docs.map(d => d.uid || d.id));
+  for (const [i, u] of DEMO_UIDS.entries()) {
+    if (!have.has(u)) {
+      await store.setDoc(`uid_pool/${u}`, { uid: u, gmail: null, claimed_at: null, seq: i + 1 });
+      have.add(u);
+    }
+  }
+  let guard = 0;
+  while (have.size < POOL_SIZE && guard++ < 500) {
+    const u = genUid();
+    if (have.has(u)) continue;
+    await store.setDoc(`uid_pool/${u}`, { uid: u, gmail: null, claimed_at: null, seq: 100 + have.size });
+    have.add(u);
   }
 }
 
@@ -213,7 +231,7 @@ async function claimUid(store, norm, preferred = null) {
   await ensurePool(store);
   const want = preferred ? String(preferred).trim().toUpperCase() : null;
   if (!store) {
-    const entries = [..._mem.pool.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    const entries = [..._mem.pool.entries()].sort((a, b) => (a[1].seq ?? 999) - (b[1].seq ?? 999) || a[0].localeCompare(b[0]));
     let pick = want ? entries.find(([k, v]) => k === want && !v.gmail)?.[0] : null;
     if (!pick) pick = entries.find(([, v]) => !v.gmail)?.[0];
     if (!pick) {
@@ -225,10 +243,12 @@ async function claimUid(store, norm, preferred = null) {
     _mem.pool.get(pick).claimed_at = Date.now();
     return pick;
   }
-  const docs = await store.queryDocs('uid_pool', [], null, POOL_SIZE + 10);
-  const sorted = docs.slice().sort((a, b) => String(a.uid || a.id).localeCompare(String(b.uid || b.id)));
+  const docs = await store.queryDocs('uid_pool', [], null, POOL_SIZE + 20);
+  const sorted = docs.slice()
+    .map(d => ({ uid: d.uid || d.id, gmail: d.gmail || null, seq: d.seq ?? 999 }))
+    .sort((a, b) => a.seq - b.seq || a.uid.localeCompare(b.uid));
   let pick = want
-    ? sorted.find(d => (d.uid || d.id) === want && !d.gmail)
+    ? sorted.find(d => d.uid === want && !d.gmail)
     : sorted.find(d => !d.gmail);
   if (!pick) {
     const uid = genUid();
@@ -244,14 +264,14 @@ async function listPool(store) {
   await ensurePool(store);
   if (!store) {
     return [..._mem.pool.entries()].map(([uid, v]) => ({
-      uid, gmail: v.gmail, claimed: !!v.gmail, claimed_at: v.claimed_at || null,
-    })).sort((a, b) => a.uid.localeCompare(b.uid));
+      uid, gmail: v.gmail, claimed: !!v.gmail, claimed_at: v.claimed_at || null, seq: v.seq ?? 999,
+    })).sort((a, b) => a.seq - b.seq || a.uid.localeCompare(b.uid));
   }
-  const docs = await store.queryDocs('uid_pool', [], null, POOL_SIZE + 10);
+  const docs = await store.queryDocs('uid_pool', [], null, POOL_SIZE + 20);
   return docs.map(d => ({
     uid: d.uid || d.id, gmail: d.gmail || null,
-    claimed: !!d.gmail, claimed_at: d.claimed_at || null,
-  })).sort((a, b) => a.uid.localeCompare(b.uid));
+    claimed: !!d.gmail, claimed_at: d.claimed_at || null, seq: d.seq ?? 999,
+  })).sort((a, b) => a.seq - b.seq || a.uid.localeCompare(b.uid));
 }
 
 // Transaction masked id: globally unique AND derived from the account UID
@@ -387,7 +407,12 @@ async function recordApproved(accountId, txn, amount) {
 async function recordBlocked(accountId, txn) {
   const store = await getStore();
   const doc = { ...txn, account_id: accountId, created_at: txn.created_at || Date.now() };
-  if (!store) { _mem.txns.set(txn.masked_id, doc); return; }
+  if (!store) {
+    _mem.txns.set(txn.masked_id, doc);
+    const acc = await getAccountById(accountId);
+    if (acc) { acc.past_flags = (acc.past_flags || 0) + 1; acc.updated_at = Date.now(); }
+    return;
+  }
   // increment live past_flags + insert txn atomically
   await store.runTx(async (t) => {
     const snap = await t.get(`accounts/${accountId}`);
@@ -633,12 +658,15 @@ async function seedHistory(account, accountId) {
 
 // ── Deterministic rule-based scorer — live features only ──
 const RULE_DEFS = [
-  ['VALUE_SPIKE', 'amount >= 10x live avg_spend', 35, (f) => f.amount >= 10 * f.avg_spend],
-  ['NETWORK_LAYERING', 'downstream_hops >= 4', 35, (f) => f.downstream_hops >= 4],
-  ['RECEIVER_REPUTATION', 'receiver age < 7d OR receiver flags OR repeat-offender account (>=8 blocks)', 30,
-    (f) => f.receiver_age_days < 7 || f.receiver_flags > 0 || f.account_flags >= 8],
-  ['BALANCE_EXPOSURE', 'amount > 50% of live balance', 15, (f) => f.balance > 0 && f.amount > 0.5 * f.balance],
-  ['VELOCITY_ANOMALY', '>=3 transactions in the last hour', 10, (f) => f.txns_last_hour >= 3],
+  ['VALUE_SPIKE', 'amount >= 5x live avg_spend', 35, (f) => f.amount >= 5 * f.avg_spend],
+  ['NETWORK_LAYERING', 'downstream_hops >= 3', 35, (f) => f.downstream_hops >= 3],
+  ['RECEIVER_REPUTATION', 'receiver age < 14d OR receiver has blocked txns OR account has >=5 prior blocks', 30,
+    (f) => f.receiver_age_days < 14 || f.receiver_flags > 0 || f.account_flags >= 5],
+  ['FIRST_TIME_RECEIVER', 'receiver UPI has zero prior transactions', 10, (f) => f.receiver_txns === 0],
+  ['BALANCE_EXPOSURE', 'amount > 40% of live balance', 15, (f) => f.balance > 0 && f.amount > 0.4 * f.balance],
+  ['ROUND_AMOUNT', 'round amount >= ₹5,000 (multiple of 1000)', 10, (f) => f.amount >= 5000 && f.amount % 1000 === 0],
+  ['NIGHT_WINDOW', 'transaction initiated 00:00–05:00 IST', 10, (f) => f.txn_hour >= 0 && f.txn_hour < 5],
+  ['VELOCITY_ANOMALY', '>=2 transactions in the last hour', 10, (f) => f.txns_last_hour >= 2],
 ];
 const THRESHOLD = 40;
 
@@ -654,7 +682,24 @@ function evaluate(f) {
 
 // ── AI provider cascade: NVIDIA → Groq → Gemini → offline ──
 const NVIDIA_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
-const NVIDIA_MODELS = ['meta/llama-3.1-8b-instruct', 'meta/llama-3.1-70b-instruct', 'mistralai/mistral-small-3.1-24b-instruct', 'qwen/qwen2.5-72b-instruct'];
+// NVIDIA fallback list — normally unused: nvidiaModels() asks NVIDIA's live
+// catalog which chat models exist right now (catalog rotates; hardcoded ids go EOL).
+const NVIDIA_MODELS = ['moonshotai/kimi-k3.1-pro', 'z-ai/glm-5.3-flash', 'mistralai/mistral-large-4-1t-a52b', 'google/gemma-3-12b-it', 'nvidia/nemotron-3.5-lightning-30b-a3b'];
+const NVIDIA_NONCHAT = /embed|guard|safety|detect|translate|ising|retriever|nvclip|starcoder|gliner|laguna|decider|pplx|ai-synthetic|cosmos|riva|nano-omni|content-safety/i;
+let _nvidiaModelsCache = null;
+async function nvidiaModels() {
+  if (_nvidiaModelsCache) return _nvidiaModelsCache;
+  try {
+    const r = await fetch('https://integrate.api.nvidia.com/v1/models');
+    if (r.ok) {
+      const j = await r.json();
+      const chat = (j.data || []).map(m => m.id).filter(id => id && !NVIDIA_NONCHAT.test(id));
+      if (chat.length) { _nvidiaModelsCache = chat.slice(0, 6); return _nvidiaModelsCache; }
+    }
+  } catch (e) { /* fall through to static list */ }
+  _nvidiaModelsCache = NVIDIA_MODELS;
+  return _nvidiaModelsCache;
+}
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'];
 const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite'];
@@ -749,7 +794,7 @@ async function generateReport(maskedId, score, flags, ctx = {}, opts = {}) {
   const all = [
     ['groq', () => tryOpenAICompat(GROQ_URL, GROQ_MODELS, aiKey('groq'), 'groq', prompt, attempts)],
     ['gemini', () => tryGemini(GEMINI_MODELS, aiKey('gemini'), prompt, attempts)],
-    ['nvidia', () => tryOpenAICompat(NVIDIA_URL, NVIDIA_MODELS, aiKey('nvidia'), 'nvidia', prompt, attempts)],
+    ['nvidia', async () => tryOpenAICompat(NVIDIA_URL, await nvidiaModels(), aiKey('nvidia'), 'nvidia', prompt, attempts)],
   ];
   const chain = opts.force ? all.filter(([n]) => n === opts.force) : all;
   for (const [name, fn] of chain) {
@@ -793,6 +838,26 @@ function storeMode() {
 }
 
 // ── Admin Control: full registry view ──
+async function recentGlobalTxns(limit = 60) {
+  const shape = d => ({
+    masked_id: d.masked_id,
+    sender_account_no: d.sender_account_no || d.uid || '',
+    receiver: d.receiver_upi || d.receiver_identifier || '',
+    amount: d.amount, risk_score: d.risk_score, status: d.status,
+    flags: d.flags || d.triggered_rules || [], created_at: d.created_at,
+  });
+  const store = await getStore();
+  if (!store) {
+    return [..._mem.txns.values()]
+      .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))
+      .slice(0, limit).map(shape);
+  }
+  const docs = await store.queryDocs('transactions', [], null, 300);
+  return docs
+    .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))
+    .slice(0, limit).map(shape);
+}
+
 async function adminAccounts() {
   const store = await getStore();
   const pool = await listPool(store);
@@ -830,7 +895,7 @@ async function adminAccounts() {
     transactions: shaped.reduce((s, a) => s + a.tx_count, 0),
     blocked: shaped.reduce((s, a) => s + a.blocked_count, 0),
   };
-  return { accounts: shaped, pool, pool_stats: { total: pool.length, taken, free: pool.length - taken }, totals };
+  return { accounts: shaped, pool, pool_stats: { total: pool.length, taken, free: pool.length - taken }, totals, feed: await recentGlobalTxns(60) };
 }
 
 module.exports = {
@@ -839,6 +904,6 @@ module.exports = {
   recordApproved, recordBlocked, recentTransactions,
   getTxnByMasked, overrideTxn, evaluate, RULES: RULE_DEFS, THRESHOLD,
   blockedCount, txnsSince, receiverStats, pseudoReceiverAgeDays,
-  txnCount, seedHistory, accountTxns, adminAccounts, historyTransactions, transactionsByReceiver,
+  txnCount, seedHistory, accountTxns, adminAccounts, historyTransactions, transactionsByReceiver, recentGlobalTxns,
   generateReport, json, accountPayload, storeDebug,
 };

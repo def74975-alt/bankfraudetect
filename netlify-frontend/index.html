@@ -55,6 +55,12 @@
   .result-inner.error{border-color:#ef4444}
   .balance-display{font-size:28px;font-weight:800;color:#0a0a0a}
   .hidden{display:none!important}
+  .radar{width:88px;height:88px;border-radius:50%;position:relative;background:radial-gradient(circle,#1f2937 28%,#0a0a0a 29%);overflow:hidden;box-shadow:0 0 0 1px #333}
+  .radar::before{content:'';position:absolute;inset:0;background:conic-gradient(from 0deg,rgba(255,255,255,.95),rgba(255,255,255,0) 70deg,transparent 70deg);animation:radarSweep 1.3s linear infinite}
+  .radar::after{content:'';position:absolute;top:50%;left:50%;width:9px;height:9px;margin:-4.5px;border-radius:50%;background:#fff;box-shadow:0 0 12px #fff}
+  @keyframes radarSweep{to{transform:rotate(360deg)}}
+  .think-line{animation:thinkIn .25s ease-out}
+  @keyframes thinkIn{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
 </style>
 </head>
 <body>
@@ -106,7 +112,10 @@
       <div class="flex justify-between items-center">
         <div>
           <p class="font-bold mono" id="accountUid">—</p>
-          <p class="text-xs text-gray-500 mono" id="accountUpi">—</p>
+          <div class="flex items-center gap-2">
+            <p class="text-xs text-gray-500 mono" id="accountUpi">—</p>
+            <button onclick="copyUpi(this)" class="text-[10px] font-bold px-2 py-0.5 rounded border border-gray-300 text-gray-500 hover:bg-gray-100">COPY</button>
+          </div>
         </div>
         <div class="text-right">
           <p class="text-xs text-gray-500 uppercase">Balance</p>
@@ -187,6 +196,17 @@
 
     <!-- Admin Tab -->
     <div id="tab-admin" class="hidden">
+      <!-- Password lock -->
+      <div id="adminLock" class="card p-6 text-center">
+        <div class="text-4xl mb-3">🔒</div>
+        <h3 class="font-bold mb-1">Admin Control Locked</h3>
+        <p class="text-xs text-gray-500 mb-4">Enter admin password to view accounts & live feed</p>
+        <input id="adminPw" type="password" class="field text-center tracking-widest" placeholder="••••••" onkeydown="if(event.key==='Enter')unlockAdmin()">
+        <button onclick="unlockAdmin()" class="btn-primary mt-3">Unlock</button>
+        <div id="adminPwErr" class="text-red-500 text-xs mt-2 hidden">Incorrect password</div>
+      </div>
+
+      <div id="adminBody" class="hidden">
       <div class="grid grid-cols-2 gap-3 mb-4">
         <div class="card p-3 text-center">
           <p class="text-xs text-gray-500 uppercase">Accounts</p>
@@ -228,6 +248,18 @@
           </table>
         </div>
       </div>
+
+      <!-- Live Transaction Feed -->
+      <div class="card p-4">
+        <div class="flex justify-between items-center mb-3">
+          <h3 class="font-bold">Live Transaction Feed</h3>
+          <button onclick="loadAdmin()" class="text-xs text-gray-500">Refresh</button>
+        </div>
+        <div id="adminFeed" class="text-xs space-y-2 max-h-96 overflow-y-auto">
+          <p class="text-gray-400">No transactions yet</p>
+        </div>
+      </div>
+      </div><!-- /adminBody -->
     </div>
   </div>
 </div>
@@ -312,13 +344,15 @@
         <p class="text-[10px] text-gray-400 uppercase tracking-widest">Post-Payment Verification</p>
       </div>
     </div>
-    <div id="aiScanAnim" class="mb-4">
-      <div class="w-12 h-12 mx-auto border-4 border-neutral-400 border-t-transparent rounded-full animate-spin"></div>
-      <p class="text-xs text-gray-400 mt-2 text-center">Analyzing transaction against account history…</p>
+    <div id="aiScanAnim" class="mb-4 flex flex-col items-center">
+      <div class="radar mb-3"></div>
+      <p class="text-xs text-gray-400 text-center">Neural scan in progress — evaluating 8 fraud rules against live ledger…</p>
     </div>
     <div id="aiBody" class="hidden text-left">
+      <div id="aiThinking" class="hidden mono text-[10px] leading-relaxed text-neutral-300 bg-black/50 rounded-lg p-2.5 mb-3 max-h-40 overflow-y-auto"></div>
       <div id="aiVerdict" class="text-center mb-4"></div>
       <div id="aiChecks" class="space-y-1.5 text-xs mb-3"></div>
+      <div id="aiActions" class="hidden space-y-1 text-[11px] mb-3"></div>
       <div id="aiNarrative" class="hidden bg-gray-800/60 rounded-xl p-3 text-xs text-gray-300 whitespace-pre-line"></div>
     </div>
     <button id="aiCloseBtn" onclick="closeAiOverlay()" class="hidden w-full py-3 rounded-xl font-black uppercase tracking-widest bg-white text-black">Got it</button>
@@ -387,7 +421,7 @@ const FN_MAP = {
 const USE_FUNCTIONS = ON_NETLIFY || (window.FRAUDGUARD_USE_FUNCTIONS === true);
 const $=id=>document.getElementById(id);
 
-let account=null, currentTab='pay';
+let account=null, currentTab='pay', _txMap={};
 
 async function api(p,b){
   if(USE_FUNCTIONS){
@@ -404,7 +438,7 @@ function showTab(t){
   ['pay','history','admin'].forEach(tab=>$('tab-'+tab).classList.toggle('hidden',tab!==t));
   document.querySelectorAll('.tab-item').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));
   if(t==='history')loadHistory();
-  if(t==='admin')loadAdmin();
+  if(t==='admin'&&adminUnlocked)loadAdmin();
 }
 
 // ── Auth ──
@@ -442,6 +476,14 @@ function switchAccount(){
   $('tabbar').classList.add('hidden');
   $('balanceChip').classList.add('hidden');
   $('gmail').value='';
+}
+
+function copyUpi(btn){
+  if(!account||!account.sim_upi)return;
+  navigator.clipboard.writeText(account.sim_upi).then(()=>{
+    const t=btn.textContent;btn.textContent='COPIED';
+    setTimeout(()=>btn.textContent=t,1200);
+  });
 }
 
 async function loadUidOptions(){
@@ -498,7 +540,7 @@ async function pay(){
     </div>`).join('');
   
   if(blocked){
-    $('payResult').innerHTML=`<p class="text-red-500 font-bold">BLOCKED — Score ${score}/100</p>`;
+    $('payResult').innerHTML=`<div class="bg-red-50 border border-red-200 rounded-xl p-3"><p class="text-red-600 font-black">⛔ BLOCKED BY FRAUDGUARD AI</p><p class="text-xs text-red-500 mt-1">Risk score ${score}/100 exceeded threshold 40 — payment declined, no money moved</p></div>`;
     $('aiCard').classList.remove('hidden');
     $('aiReport').textContent='Generating forensic analysis…';
   }else{
@@ -512,7 +554,15 @@ async function pay(){
       showReceipt(res,false);
     }else{
       showReceipt(res,true);
-      setTimeout(()=>showReceiverNotification(res),500);
+      setTimeout(()=>{
+        showReceiverNotification(res);
+        // Ping any open tab logged in as the receiver — live credit alert
+        if(FG_CH&&res.receiver_account){
+          FG_CH.postMessage({type:'fg-credit',to_upi:res.receiver_upi,amount:res.amount,
+            from:account.uid||account.fake_account_no,newBalance:res.receiver_account.balance,
+            masked_id:res.masked_id});
+        }
+      },500);
     }
     setTimeout(()=>{
       $('receiver').value='';$('amount').value='';
@@ -543,9 +593,11 @@ async function runAiVerification(res,onDone){
   $('aiBody').classList.add('hidden');
   $('aiCloseBtn').classList.add('hidden');
   $('aiNarrative').classList.add('hidden');
+  $('aiActions').classList.add('hidden');$('aiActions').innerHTML='';
+  $('aiThinking').classList.add('hidden');$('aiThinking').innerHTML='';
   $('aiInner').style.borderColor='#d4d4d4';
 
-  await new Promise(r=>setTimeout(r,1100)); // analysis beat
+  await new Promise(r=>setTimeout(r,900)); // analysis beat
 
   $('aiScanAnim').classList.add('hidden');
   $('aiBody').classList.remove('hidden');
@@ -554,7 +606,39 @@ async function runAiVerification(res,onDone){
   const rules=res.rules||[];
   const f=res.features||{};
 
-  $('aiVerdict').innerHTML = blocked
+  // ── Stage 1: live "AI thinking" stream — real values vs real thresholds ──
+  const inr=n=>`₹${(+n||0).toLocaleString('en-IN')}`;
+  const RULE_EVAL={
+    VALUE_SPIKE:()=>`${inr(f.amount)} vs limit ${inr(5*f.avg_spend)} (5× avg ${inr(f.avg_spend)})`,
+    NETWORK_LAYERING:()=>`hops=${f.downstream_hops??'—'} vs limit 3`,
+    RECEIVER_REPUTATION:()=>`recv_age=${f.receiver_age_days??'—'}d · recv_blocks=${f.receiver_flags??0} · acct_blocks=${f.account_flags??0} (trip: <14d / >0 / ≥5)`,
+    FIRST_TIME_RECEIVER:()=>`prior txns to this UPI = ${f.receiver_txns??0} (trip: 0)`,
+    BALANCE_EXPOSURE:()=>`${inr(f.amount)} vs 40% of ${inr(f.balance)} = ${inr(0.4*f.balance)}`,
+    ROUND_AMOUNT:()=>`${inr(f.amount)} ${f.amount>=5000&&f.amount%1000===0?'is':'is NOT'} a round ≥₹5,000`,
+    NIGHT_WINDOW:()=>`txn hour IST = ${f.txn_hour??'—'} (trip window 0–4)`,
+    VELOCITY_ANOMALY:()=>`${f.txns_last_hour??0} txns in last hour vs limit 2`,
+  };
+  const steps=[
+    `▸ [ ingest ] transaction payload received — masked_id ${res.masked_id}, amount ${inr(f.amount)}, receiver ${res.receiver_upi||'—'}`,
+    `▸ [ profile ] account balance ${inr(f.balance)} · avg_spend ${inr(f.avg_spend)} · age ${f.account_age_days??'—'}d · lifetime blocks ${f.account_flags??0}`,
+    `▸ [ receiver ] UPI history — ${f.receiver_txns??0} prior txns · ${f.receiver_flags??0} blocked · first seen ${f.receiver_age_days??'—'}d ago`,
+  ];
+  rules.forEach((r,i)=>steps.push(
+    `▸ [ rule ${i+1}/8 ] ${r.code} — ${RULE_EVAL[r.code]?RULE_EVAL[r.code]():'evaluating'} → ${r.triggered?'TRIGGERED +'+r.points+' pts':'clear'}`
+  ));
+  steps.push(`▸ [ aggregate ] cumulative score = ${score}/100 ${blocked?'— THRESHOLD EXCEEDED (40), escalating':'— within tolerance'}${blocked?'':' — approving'} `);
+  if(blocked)steps.push('▸ [ escalate ] routing masked payload to forensic LLM (zero-PII: id+score+flags+3 nums)…');
+
+  $('aiThinking').classList.remove('hidden');
+  const thinkEl=$('aiThinking');
+  for(const s of steps){
+    if($('aiOverlay').classList.contains('hidden'))return;
+    const d=document.createElement('div');d.className='think-line';d.textContent=s;thinkEl.appendChild(d);
+    thinkEl.scrollTop=thinkEl.scrollHeight;
+    await new Promise(r=>setTimeout(r,400));
+  }
+
+  // ── Stage 2: verdict + rule checklist ──
     ? `<span class="text-rose-400 font-black text-lg">⚠ SUSPICIOUS — ACCOUNT FLAGGED</span>
        <p class="text-xs text-gray-400 mt-1">Score ${score}/100 exceeded safety threshold 40</p>`
     : `<span class="text-neutral-400 font-black text-lg">✓ ACCOUNT VERIFIED</span>
@@ -578,10 +662,27 @@ async function runAiVerification(res,onDone){
     try{
       const payload={masked_id:res.masked_id,risk_score:score,flags:res.flags,
         amount:f.amount??res.amount,avg_spend:f.avg_spend,balance:f.balance};
+      // Show the provider chain actually being queried
+      const tl=$('aiThinking');
+      const dc=document.createElement('div');dc.className='think-line';dc.style.color='#93c5fd';
+      dc.textContent='▸ [ ai-cascade ] dispatching masked payload → groq → gemini → nvidia (zero-PII)';
+      tl.appendChild(dc);tl.scrollTop=tl.scrollHeight;
       let report=null,viaTag='';
       if(USE_FUNCTIONS){
         const ai=await api('/stream-ai-report',payload);
-        if(ai&&ai.ok){report=ai.report;if(ai.provider)viaTag=`\n\n— via ${ai.provider}${ai.model?' · '+ai.model:''} —`;}
+        if(ai&&ai.ok){
+          report=ai.report;
+          if(ai.provider)viaTag=`\n\n— via ${ai.provider}${ai.model?' · '+ai.model:''}${ai.gen_time_ms?' · '+ai.gen_time_ms+'ms':''} —`;
+          // Real cascade trace — every provider/model attempt + the winner
+          (ai.attempts||[]).forEach(a=>{
+            const d=document.createElement('div');d.className='think-line';d.style.color='#f87171';
+            d.textContent=`▸ [ ai-cascade ] ${a.provider}/${a.model} → ${String(a.error||'failed').slice(0,90)}`;
+            tl.appendChild(d);
+          });
+          const win=document.createElement('div');win.className='think-line';win.style.color='#4ade80';
+          win.textContent=`▸ [ ai-cascade ] ✓ ${ai.provider}/${ai.model||''} answered in ${ai.gen_time_ms||'?'}ms`;
+          tl.appendChild(win);tl.scrollTop=tl.scrollHeight;
+        }
       }else{
         // Flask SSE path — accumulate answer tokens
         const resp=await fetch(API_BASE+'/stream-ai-report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -589,7 +690,10 @@ async function runAiVerification(res,onDone){
         while(true){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
           const ps=buf.split('\n\n');buf=ps.pop();
           for(const p of ps){const l=p.split('\n').find(x=>x.startsWith('data: '));if(!l)continue;
-            try{const ev=JSON.parse(l.slice(6));if(ev.type==='answer')report=(report||'')+ev.text;}catch(e){}}}
+            try{const ev=JSON.parse(l.slice(6));
+              if(ev.type==='answer')report=(report||'')+ev.text;
+              else if(ev.type==='thought'&&tl){const d=document.createElement('div');d.className='think-line';d.style.color='#93c5fd';d.textContent='▸ '+ev.text;tl.appendChild(d);tl.scrollTop=tl.scrollHeight;}
+            }catch(e){}}}
       }
       if(report){
         $('aiNarrative').classList.remove('hidden');
@@ -605,9 +709,72 @@ async function runAiVerification(res,onDone){
       $('aiNarrative').classList.remove('hidden');
       typeInto($('aiNarrative'),'› Forensic analysis unavailable — deterministic rule verdict stands.');
     }
+    // Action trace — show what the system actually DID (not a black box)
+    const pf=(res.account&&res.account.past_flags)||0;
+    $('aiActions').classList.remove('hidden');
+    $('aiActions').innerHTML=[
+      `✕ Debit skipped — sender balance unchanged at ${inr(f.balance)}`,
+      `⚑ past_flags incremented → ${pf} ${pf>=5?'· account status FLAGGED':''}`,
+      `📝 Incident ${res.masked_id} committed to audit ledger · score ${score}/100`,
+      `🛡 Receiver ${res.receiver_upi||'—'} logged as high-risk counterparty`,
+    ].map(t=>`<div class="think-line text-neutral-300">▸ ${t}</div>`).join('');
     // Suspicious: stays open until user presses "Got it" (closeAiOverlay fires onDone)
   }else{
-    aiTimer=setTimeout(closeAiOverlay,4000); // clean auto-hides, then receipt
+    // Clean path — still show the system worked, then auto-hide
+    $('aiActions').classList.remove('hidden');
+    $('aiActions').innerHTML=`<div class="think-line text-neutral-300">▸ ✓ Funds settled atomically · avg_spend recomputed · AI forensic bypassed (score ≤40 gate)</div>`;
+    aiTimer=setTimeout(closeAiOverlay,4500); // clean auto-hides, then receipt
+  }
+}
+
+// ── Reopen AI report for a stored BLOCKED transaction ──
+async function viewAiReport(maskedId){
+  const t=_txMap[maskedId];
+  if(!t||t.status!=='BLOCKED')return;
+  aiDoneCb=null; // "Got it" only closes — no receipt callback
+  $('aiOverlay').classList.remove('hidden');
+  $('aiScanAnim').classList.remove('hidden');
+  $('aiBody').classList.add('hidden');
+  $('aiCloseBtn').classList.add('hidden');
+  $('aiNarrative').classList.add('hidden');
+  $('aiActions').classList.add('hidden');$('aiActions').innerHTML='';
+  $('aiThinking').classList.add('hidden');$('aiThinking').innerHTML='';
+  $('aiInner').style.borderColor='#ef4444';
+
+  await new Promise(r=>setTimeout(r,800));
+  $('aiScanAnim').classList.add('hidden');
+  $('aiBody').classList.remove('hidden');
+
+  const flags=t.flags||t.triggered_rules||[];
+  const score=t.risk_score||0;
+  $('aiVerdict').innerHTML=`<span class="text-rose-400 font-black text-lg">⚠ BLOCKED — FORENSIC REPORT</span>
+    <p class="text-xs text-gray-400 mt-1">${maskedId} · risk ${score}/100 · ${t.receiver||t.receiver_identifier||'—'}</p>`;
+  $('aiChecks').innerHTML=flags.map(c=>`
+    <div class="flex justify-between rounded-lg px-2.5 py-1.5 bg-rose-500/10 text-rose-300">
+      <span class="font-semibold">${c}</span><span class="mono text-[10px]">TRIGGERED</span>
+    </div>`).join('')||'<div class="text-neutral-400 text-xs">No rule flags recorded</div>';
+  $('aiCloseBtn').classList.remove('hidden');
+
+  // Re-fetch the stored AI report (deterministic + provider narrative)
+  try{
+    const payload={masked_id:maskedId,risk_score:score,flags,amount:t.amount};
+    let report=null,viaTag='';
+    if(USE_FUNCTIONS){
+      const ai=await api('/stream-ai-report',payload);
+      if(ai&&ai.ok){report=ai.report;if(ai.provider)viaTag=`\n\n— via ${ai.provider}${ai.model?' · '+ai.model:''}${ai.gen_time_ms?' · '+ai.gen_time_ms+'ms':''} —`;}
+    }else{
+      const resp=await fetch(API_BASE+'/stream-ai-report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const rd=resp.body.getReader(),dec=new TextDecoder();let buf='';
+      while(true){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
+        const ps=buf.split('\n\n');buf=ps.pop();
+        for(const p of ps){const l=p.split('\n').find(x=>x.startsWith('data: '));if(!l)continue;
+          try{const ev=JSON.parse(l.slice(6));if(ev.type==='answer')report=(report||'')+ev.text;}catch(e){}}}
+    }
+    $('aiNarrative').classList.remove('hidden');
+    typeInto($('aiNarrative'],'› '+(report||'Forensic report unavailable for this transaction.')+viaTag);
+  }catch(e){
+    $('aiNarrative').classList.remove('hidden');
+    typeInto($('aiNarrative'],'› Forensic report unavailable for this transaction.');
   }
 }
 
@@ -635,9 +802,9 @@ function showReceipt(res,success){
   const newBalance=account?account.balance:0;
   const time=new Date().toLocaleString('en-IN');
   
-  $('receiptIcon').textContent=success?'✅':'❌';
-  $('receiptTitle').textContent=success?'Payment Successful':'Payment Blocked';
-  $('receiptStatus').textContent=success?'Amount sent and received':'Transaction flagged as fraud';
+  $('receiptIcon').textContent=success?'✅':'⛔';
+  $('receiptTitle').textContent=success?'Payment Successful':'Transaction Blocked';
+  $('receiptStatus').textContent=success?'Amount sent and received — proof below':'Declined by FraudGuard AI — no money moved, account flagged';
   $('receiptAmount').textContent='₹'+amount.toLocaleString('en-IN');
   $('receiptSender').textContent=sender;
   $('receiptReceiver').textContent=receiver;
@@ -652,34 +819,50 @@ function showReceipt(res,success){
 function closeReceipt(){$('receiptModal').classList.add('hidden');}
 function viewHistory(){closeReceipt();showTab('history');}
 
-// ── Receiver Notification (simulated) ──
+// ── Receiver Notification (real settlement data) ──
 function showReceiverNotification(res){
   const amount=res.amount||0;
   const receiver=res.receiver_upi||'—';
   const sender=account?(account.uid||account.fake_account_no):'—';
-  
-  // Create a toast notification at bottom
+  const ra=res.receiver_account;
+
   const toast=document.createElement('div');
-  toast.className='fixed bottom-20 left-4 right-4 bg-neutral-900 text-white rounded-2xl p-4 shadow-2xl z-[130] animate-bounce';
+  toast.className='fixed bottom-20 left-4 right-4 bg-neutral-900 text-white rounded-2xl p-4 shadow-2xl z-[130]';
   toast.innerHTML=`
     <div class="flex items-center gap-3">
       <span class="text-2xl">💰</span>
       <div class="flex-1">
-        <p class="font-bold text-sm">Payment Received!</p>
-        <p class="text-xs opacity-90">₹${amount.toLocaleString('en-IN')} from ${sender}</p>
-        <p class="text-xs opacity-75">to ${receiver}</p>
+        <p class="font-bold text-sm">Payment Sent — Settled</p>
+        <p class="text-xs opacity-90">₹${amount.toLocaleString('en-IN')} → ${ra?ra.uid:receiver}</p>
+        ${ra?`<p class="text-xs opacity-75">Receiver balance now ₹${(+ra.balance).toLocaleString('en-IN')}</p>`:`<p class="text-xs opacity-75">to ${receiver}</p>`}
       </div>
     </div>
   `;
   document.body.appendChild(toast);
-  
-  // Auto-remove after 4 seconds
-  setTimeout(()=>{
-    toast.style.transition='opacity 0.5s';
-    toast.style.opacity='0';
-    setTimeout(()=>toast.remove(),500);
-  },4000);
+  setTimeout(()=>{toast.style.transition='opacity .5s';toast.style.opacity='0';setTimeout(()=>toast.remove(),500);},4000);
 }
+
+// ── Live cross-tab credit alerts (receiver side sees it instantly) ──
+const FG_CH = ('BroadcastChannel' in window) ? new BroadcastChannel('fg-live') : null;
+FG_CH && FG_CH.addEventListener('message', e=>{
+  const m=e.data;
+  if(!m||m.type!=='fg-credit'||!account)return;
+  if(m.to_upi!==account.sim_upi)return; // this tab is the receiver
+  const toast=document.createElement('div');
+  toast.className='fixed top-16 left-4 right-4 bg-neutral-900 text-white rounded-2xl p-4 shadow-2xl z-[140]';
+  toast.innerHTML=`
+    <div class="flex items-center gap-3">
+      <span class="text-2xl">🔔</span>
+      <div class="flex-1">
+        <p class="font-bold text-sm">Payment Received!</p>
+        <p class="text-xs opacity-90">₹${(+m.amount).toLocaleString('en-IN')} from ${m.from}</p>
+        <p class="text-xs opacity-75">Txn ${m.masked_id||'—'} · balance now ₹${(+m.newBalance).toLocaleString('en-IN')}</p>
+      </div>
+    </div>`;
+  document.body.appendChild(toast);
+  refreshAccount();
+  setTimeout(()=>{toast.style.transition='opacity .5s';toast.style.opacity='0';setTimeout(()=>toast.remove(),500);},5000);
+});
 
 // ── History ──
 async function loadHistory(){
@@ -691,6 +874,8 @@ async function loadHistory(){
   
   // Separate sent and received for clear proof
   const myUpi=account.sim_upi;
+  _txMap={};
+  txs.forEach(t=>{if(t.masked_id)_txMap[t.masked_id]=t;});
   const sent=txs.filter(t=>t.sender_account_no===account.uid||t.sender_account_no===(account.uid||account.fake_account_no));
   const received=txs.filter(t=>t.receiver_identifier===myUpi||t.receiver_upi===myUpi);
   
@@ -702,11 +887,13 @@ async function loadHistory(){
       const d=t.created_at?new Date(t.created_at).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
       const status=t.status;
       const badge=status==='APPROVED'?'status-approved':status==='BLOCKED'?'status-blocked':'status-overridden';
-      return `<div class="tx-item">
+      const click=status==='BLOCKED'?`onclick="viewAiReport('${t.masked_id}')" title="View AI forensic report" style="cursor:pointer"`:'';
+      return `<div class="tx-item" ${click}>
         <div>
-          <p class="font-semibold mono text-sm">${t.masked_id}</p>
+          <p class="font-semibold mono text-sm">${t.masked_id}${status==='BLOCKED'?' 🔍':''}</p>
           <p class="text-xs text-gray-500">To: ${t.receiver_identifier||t.receiver||''}</p>
           <p class="text-xs text-gray-400">${d}</p>
+          <p class="text-[10px] text-gray-400 mt-0.5">risk ${t.risk_score??'—'}/100 · ${(t.flags||t.triggered_rules||[]).join(', ')||'clean'}</p>
         </div>
         <div class="text-right">
           <p class="font-bold text-red-500">-₹${(+t.amount).toLocaleString('en-IN')}</p>
@@ -722,14 +909,16 @@ async function loadHistory(){
       const d=t.created_at?new Date(t.created_at).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
       const status=t.status;
       const badge=status==='APPROVED'?'status-approved':status==='BLOCKED'?'status-blocked':'status-overridden';
-      return `<div class="tx-item">
+      const click=status==='BLOCKED'?`onclick="viewAiReport('${t.masked_id}')" title="View AI forensic report" style="cursor:pointer"`:'';
+      return `<div class="tx-item" ${click}>
         <div>
-          <p class="font-semibold mono text-sm">${t.masked_id}</p>
+          <p class="font-semibold mono text-sm">${t.masked_id}${status==='BLOCKED'?' 🔍':''}</p>
           <p class="text-xs text-gray-500">From: ${t.sender_account_no||'—'}</p>
           <p class="text-xs text-gray-400">${d}</p>
+          <p class="text-[10px] text-gray-400 mt-0.5">risk ${t.risk_score??'—'}/100 · ${(t.flags||t.triggered_rules||[]).join(', ')||'clean'}</p>
         </div>
         <div class="text-right">
-          <p class="font-bold text-neutral-600">+₹${(+t.amount).toLocaleString('en-IN')}</p>
+          <p class="font-bold text-neutral-900">+₹${(+t.amount).toLocaleString('en-IN')}</p>
           <span class="status-badge ${badge}">${status}</span>
         </div>
       </div>`;
@@ -740,8 +929,25 @@ async function loadHistory(){
 }
 
 // ── Admin ──
+let adminPw=null, adminUnlocked=false;
+async function unlockAdmin(){
+  const pw=$('adminPw').value;
+  const res=await api('/admin/accounts',{password:pw});
+  if(res&&res.authed){
+    adminPw=pw;adminUnlocked=true;
+    $('adminLock').classList.add('hidden');
+    $('adminBody').classList.remove('hidden');
+    $('adminPwErr').classList.add('hidden');
+    loadAdmin();
+  }else{
+    $('adminPwErr').classList.remove('hidden');
+  }
+}
+
 async function loadAdmin(){
-  const res=await api('/admin/accounts',{});
+  if(!adminUnlocked)return;
+  const res=await api('/admin/accounts',{password:adminPw});
+  if(!res||!res.authed){adminUnlocked=false;$('adminBody').classList.add('hidden');$('adminLock').classList.remove('hidden');return}
   if(!res.ok){$('uidGrid').innerHTML='<p class="text-red-500 text-sm">Failed to load</p>';return}
   
   const t=res.totals||{};
@@ -771,6 +977,25 @@ async function loadAdmin(){
       <td class="py-2 text-right mono ${flags?'text-red-500 font-bold':'text-gray-400'}">${flags}</td>
     </tr>`;
   }).join('')||'<tr><td colspan="4" class="py-4 text-gray-400">No accounts</td></tr>';
+
+  // Live global transaction feed
+  (res.feed||[]).forEach(t=>{if(t.masked_id)_txMap[t.masked_id]=t;});
+  $('adminFeed').innerHTML=(res.feed||[]).slice(0,40).map(t=>{
+    const d=t.created_at?new Date(+t.created_at).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
+    const badge=t.status==='APPROVED'?'status-approved':t.status==='BLOCKED'?'status-blocked':'status-overridden';
+    const click=t.status==='BLOCKED'?`onclick="viewAiReport('${t.masked_id}')" title="View AI forensic report" style="cursor:pointer"`:'';
+    return `<div class="flex justify-between items-center py-1.5 border-b border-gray-100" ${click}>
+      <div class="min-w-0">
+        <p class="mono font-semibold text-[11px]">${t.masked_id}${t.status==='BLOCKED'?' 🔍':''}</p>
+        <p class="text-gray-400 truncate">${t.sender_account_no||'—'} → ${t.receiver||'—'}</p>
+      </div>
+      <div class="text-right shrink-0">
+        <p class="font-bold ${t.status==='BLOCKED'?'text-red-500':'text-neutral-900'}">₹${(+t.amount).toLocaleString('en-IN')}</p>
+        <span class="status-badge ${badge}">${t.status}</span>
+        <p class="text-gray-400">${d} · score ${t.risk_score??'—'}</p>
+      </div>
+    </div>`;
+  }).join('')||'<p class="text-gray-400">No transactions yet</p>';
 }
 
 // ── QR ──

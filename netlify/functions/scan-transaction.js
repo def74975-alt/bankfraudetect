@@ -53,6 +53,7 @@ exports.handler = async (event) => {
     receiver_flags: receiverFlags,
     receiver_txns: receiverTxns,
     txns_last_hour: txnsLastHour,
+    txn_hour: new Date(now + 19800000).getUTCHours(), // IST hour (UTC+5:30)
   };
 
   const { score, flags, rules } = L.evaluate(features);
@@ -74,6 +75,20 @@ exports.handler = async (event) => {
     await L.recordBlocked(accountId, txn);
   }
 
+  // If the payee is a registered account, return its REAL post-settlement
+  // balance so the UI can show a true "money received" confirmation.
+  let receiverAccount = null;
+  if (status === 'APPROVED' && receiverUpi) {
+    const recvAcc = await L.findAccountByUpi(receiverUpi);
+    if (recvAcc && L.accountIdOf(recvAcc) !== accountId) {
+      const rf = await L.getAccountById(L.accountIdOf(recvAcc));
+      if (rf) receiverAccount = {
+        uid: rf.uid, sim_upi: L.accountPayload(rf).sim_upi,
+        balance: +(rf.balance || 0).toFixed(2),
+      };
+    }
+  }
+
   const fresh = await L.getAccountById(accountId);
   const recent = await L.recentTransactions(accountId, account.uid, 8);
   return L.json(200, {
@@ -81,7 +96,7 @@ exports.handler = async (event) => {
     rules, features,
     ai_bypassed: status === 'APPROVED',
     sender: { gmail: account.gmail, uid: account.uid, fake_account_no: account.uid, sim_upi: L.accountPayload(account).sim_upi },
-    receiver_upi: receiverUpi, amount,
+    receiver_upi: receiverUpi, amount, receiver_account: receiverAccount,
     eval_time_ms: Date.now() - t0,
     account: L.accountPayload(fresh || account, L.storeMode()),
     recent_transactions: recent,
