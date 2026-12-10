@@ -87,6 +87,8 @@ RULE_DEFS = [
      lambda f: f["receiver_age_days"] < 14 or f["receiver_flags"] > 0 or f["account_flags"] >= 5),
     ("FIRST_TIME_RECEIVER", "receiver UPI has zero prior transactions", 10,
      lambda f: f["receiver_txns"] == 0),
+    ("HIGH_VALUE_NEW_ACCOUNT", "amount >= ₹20,000 to a receiver with zero prior txns", 35,
+     lambda f: f["receiver_txns"] == 0 and f["amount"] >= 20000),
     ("BALANCE_EXPOSURE", "amount > 60% of live balance", 15,
      lambda f: f["balance"] > 0 and f["amount"] > 0.6 * f["balance"]),
     ("ROUND_AMOUNT", "round amount >= ₹50,000 (multiple of 1000)", 10,

@@ -115,6 +115,7 @@ function localForensicReport(res, rules, f, blocked) {
     NETWORK_LAYERING: 'payment routes through layered intermediary accounts consistent with money-mule layering',
     RECEIVER_REPUTATION: 'counterparty shows prior fraud involvement or is a freshly-created high-risk account',
     FIRST_TIME_RECEIVER: 'payee has no prior transaction history with this account — classic first-contact fraud setup',
+    HIGH_VALUE_NEW_ACCOUNT: 'large payment routed to a brand-new counterparty — highest-risk combination in UPI fraud (new account + big amount)',
     BALANCE_EXPOSURE: `transaction consumes ${Math.round((f.amount / Math.max(f.balance, 1)) * 100)}% of available balance — maximum-exposure drain attempt`,
     ROUND_AMOUNT: 'round-figure amount typical of scripted/fixed scam demands rather than organic spending',
     NIGHT_WINDOW: 'initiated during 00:00–05:00 IST — off-hours window with elevated fraud incidence',

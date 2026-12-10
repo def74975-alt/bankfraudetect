@@ -499,7 +499,7 @@
     </div>
     <div id="aiScanAnim" class="mb-4 flex flex-col items-center">
       <div class="radar mb-3"></div>
-      <p class="text-xs text-gray-400 text-center">Neural scan in progress — evaluating 8 fraud rules against live ledger…</p>
+      <p class="text-xs text-gray-400 text-center">Neural scan in progress — evaluating 10 fraud rules against live ledger…</p>
     </div>
     <div id="aiBody" class="hidden text-left">
       <div id="aiThinking" class="hidden mono text-[10px] leading-relaxed text-neutral-300 bg-black/50 rounded-lg p-2.5 mb-3 max-h-40 overflow-y-auto"></div>
@@ -818,6 +818,7 @@ async function runAiVerification(res,onDone){
     NETWORK_LAYERING:()=>`hops=${f.downstream_hops??'—'} vs limit 3`,
     RECEIVER_REPUTATION:()=>`recv_age=${f.receiver_age_days??'—'}d · recv_blocks=${f.receiver_flags??0} · acct_blocks=${f.account_flags??0} (trip: <14d / >0 / ≥5)`,
     FIRST_TIME_RECEIVER:()=>`prior txns to this UPI = ${f.receiver_txns??0} (trip: 0)`,
+    HIGH_VALUE_NEW_ACCOUNT:()=>`${inr(f.amount)} to receiver with ${f.receiver_txns??0} prior txns ${f.receiver_txns===0&&f.amount>=20000?'— HIGH VALUE TO NEW ACCOUNT':'(needs ≥₹20,000 + 0 prior txns)'}`,
     BALANCE_EXPOSURE:()=>`${inr(f.amount)} vs 60% of ${inr(f.balance)} = ${inr(0.6*f.balance)}`,
     ROUND_AMOUNT:()=>`${inr(f.amount)} ${f.amount>=50000&&f.amount%1000===0?'is':'is NOT'} a round ≥₹50,000`,
     NIGHT_WINDOW:()=>`txn hour IST = ${f.txn_hour??'—'} (trip window 0–4)`,
@@ -829,7 +830,7 @@ async function runAiVerification(res,onDone){
     `▸ [ receiver ] UPI history — ${f.receiver_txns??0} prior txns · ${f.receiver_flags??0} blocked · first seen ${f.receiver_age_days??'—'}d ago`,
   ];
   rules.forEach((r,i)=>steps.push(
-    `▸ [ rule ${i+1}/9 ] ${r.code} — ${RULE_EVAL[r.code]?RULE_EVAL[r.code]():'evaluating'} → ${r.triggered?'TRIGGERED +'+r.points+' pts':'clear'}`
+    `▸ [ rule ${i+1}/10 ] ${r.code} — ${RULE_EVAL[r.code]?RULE_EVAL[r.code]():'evaluating'} → ${r.triggered?'TRIGGERED +'+r.points+' pts':'clear'}`
   ));
   steps.push(`▸ [ aggregate ] cumulative score = ${score}/100 ${blocked?'— THRESHOLD EXCEEDED (40), escalating':'— within tolerance'}${blocked?'':' — approving'} `);
   if(blocked)steps.push('▸ [ escalate ] composing forensic case file — on-device engine first, API cascade upgrade (4s cap)…');

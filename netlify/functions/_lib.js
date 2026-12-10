@@ -674,6 +674,8 @@ const RULE_DEFS = [
   ['RECEIVER_REPUTATION', 'receiver age < 14d OR receiver has blocked txns OR account has >=5 prior blocks', 30,
     (f) => f.receiver_age_days < 14 || f.receiver_flags > 0 || f.account_flags >= 5],
   ['FIRST_TIME_RECEIVER', 'receiver UPI has zero prior transactions', 10, (f) => f.receiver_txns === 0],
+  ['HIGH_VALUE_NEW_ACCOUNT', 'amount >= ₹20,000 to a receiver with zero prior txns', 35,
+    (f) => f.receiver_txns === 0 && f.amount >= 20000],
   ['BALANCE_EXPOSURE', 'amount > 60% of live balance', 15, (f) => f.balance > 0 && f.amount > 0.6 * f.balance],
   ['ROUND_AMOUNT', 'round amount >= ₹50,000 (multiple of 1000)', 10, (f) => f.amount >= 50000 && f.amount % 1000 === 0],
   ['NIGHT_WINDOW', 'transaction initiated 00:00–05:00 IST', 10, (f) => f.txn_hour >= 0 && f.txn_hour < 5],
