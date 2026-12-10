@@ -391,7 +391,8 @@ async function recordApproved(accountId, txn, amount) {
     _mem.txns.set(txn.masked_id, { ...txn, account_id: accountId, created_at: txn.created_at || Date.now() });
     return;
   }
-  const docId = txnDocId();
+  // REDUCED WRITES: Only update account balances, do NOT write approved transaction to Firestore
+  // Approved transactions stay in memory only. Only BLOCKED txns persist for fraud evidence.
   await store.runTx(async (t) => {
     const snap = await t.get(`accounts/${accountId}`);
     if (!snap.exists) throw new Error('account_not_found');
@@ -400,7 +401,6 @@ async function recordApproved(accountId, txn, amount) {
       const rsnap = await t.get(`accounts/${recvId}`);
       if (rsnap.exists) t.update(`accounts/${recvId}`, { balance: +(rsnap.data().balance + amount).toFixed(2), updated_at: Date.now() });
     }
-    t.set(`transactions/${docId}`, { ...txn, account_id: accountId, created_at: txn.created_at || Date.now() });
   });
 }
 
@@ -422,7 +422,7 @@ async function recordBlocked(accountId, txn) {
   });
 }
 
-async function recentTransactions(accountId, uid, limit = 15) {
+async function recentTransactions(accountId, uid, limit = 5) {
   const shape = (d) => ({
     masked_id: d.masked_id, receiver_identifier: d.receiver_upi || d.receiver_identifier,
     amount: d.amount, risk_score: d.risk_score, status: d.status,
@@ -838,7 +838,7 @@ function storeMode() {
 }
 
 // ── Admin Control: full registry view ──
-async function recentGlobalTxns(limit = 60) {
+async function recentGlobalTxns(limit = 20) {
   const shape = d => ({
     masked_id: d.masked_id,
     sender_account_no: d.sender_account_no || d.uid || '',

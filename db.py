@@ -263,7 +263,9 @@ def record_transaction(account_id: int, masked_id: str, sender_account_no: str,
                        status: str, triggered_rules: list, ai_summary=None,
                        created_at: float = None) -> int:
     """Atomically record a transaction; on APPROVED also deduct balance and
-    roll avg_spend forward. Uses BEGIN IMMEDIATE to serialize writers."""
+    roll avg_spend forward. Uses BEGIN IMMEDIATE to serialize writers.
+    REDUCED WRITES: Only write BLOCKED transactions to database. Approved
+    transactions stay in memory only (not persisted) to reduce write load."""
     conn = _conn()
     import json
     with _write_lock:
@@ -292,6 +294,9 @@ def record_transaction(account_id: int, masked_id: str, sender_account_no: str,
                         "UPDATE accounts SET balance=balance+? WHERE id=?",
                         (amount, recv["id"]),
                     )
+                # REDUCED WRITES: Do NOT persist approved transactions to DB
+                conn.execute("COMMIT")
+                return None
             else:
                 # BLOCKED / OVERRIDDEN-source: live past_flags counter
                 conn.execute(
@@ -313,7 +318,7 @@ def record_transaction(account_id: int, masked_id: str, sender_account_no: str,
             raise
 
 
-def get_recent_transactions(account_id: int, limit: int = 15):
+def get_recent_transactions(account_id: int, limit: int = 5):
     rows = _conn().execute(
         "SELECT * FROM transactions WHERE account_id=? ORDER BY created_at DESC LIMIT ?",
         (account_id, limit),

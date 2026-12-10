@@ -90,7 +90,7 @@ exports.handler = async (event) => {
   }
 
   const fresh = await L.getAccountById(accountId);
-  const recent = await L.recentTransactions(accountId, account.uid, 8);
+  const recent = await L.recentTransactions(accountId, account.uid, 5);
   return L.json(200, {
     ok: true, masked_id: maskedId, status, risk_score: score, flags,
     rules, features,
