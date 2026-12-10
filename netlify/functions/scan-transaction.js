@@ -20,7 +20,7 @@ exports.handler = async (event) => {
   const now = Date.now();
   const accountAgeDays = Math.max(0, Math.floor((now - (account.created_at || now)) / 86400));
   const accountFlags = await L.blockedCount(accountId, account.uid);
-  const txnsLastHour = await L.txnsSince(accountId, account.uid, now - 3600000);
+  let txnsLastHour = await L.txnsSince(accountId, account.uid, now - 3600000);
 
   let receiverAgeDays, receiverFlags = 0, receiverTxns = 0;
   if (receiverUpi) {
@@ -40,6 +40,10 @@ exports.handler = async (event) => {
   const hops = parseInt(body.downstream_hops ?? account.downstream_hops, 10);
   const pastFlags = Math.max(parseInt(body.past_flags ?? 0, 10) || 0, accountFlags);
   if ('receiver_age_days' in body) receiverAgeDays = parseInt(body.receiver_age_days, 10);
+  // Client-side local ledger can supplement live features (device-local history
+  // that hasn't synced to Firestore yet)
+  if ('txns_last_hour' in body) txnsLastHour = Math.max(txnsLastHour, parseInt(body.txns_last_hour, 10) || 0);
+  if ('receiver_txns' in body) receiverTxns = Math.max(receiverTxns, parseInt(body.receiver_txns, 10) || 0);
 
   const features = {
     amount,

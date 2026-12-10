@@ -269,7 +269,10 @@
       <div class="card p-4">
         <div class="flex justify-between items-center mb-4">
           <h3 class="font-bold">Transaction History</h3>
-          <button onclick="loadHistory()" class="text-xs text-gray-500">Refresh</button>
+          <div class="flex gap-3">
+            <button onclick="exportHistoryCSV()" class="text-xs text-emerald-600 font-semibold">⬇ Export CSV</button>
+            <button onclick="loadHistory()" class="text-xs text-gray-500">Refresh</button>
+          </div>
         </div>
         <div id="historyList" class="text-sm">
           <p class="text-gray-400">No transactions yet</p>
@@ -582,7 +585,7 @@ const FN_MAP = {
 const USE_FUNCTIONS = ON_NETLIFY || (window.FRAUDGUARD_USE_FUNCTIONS === true);
 const $=id=>document.getElementById(id);
 
-let account=null, currentTab='pay', _txMap={};
+let account=null, currentTab='pay', _txMap={}, _historyTxns=[];
 // Suspicious UPIs — known scam/fraud accounts (mirrors backend)
 const SUSPICIOUS_UPIS=new Set(['scam.claim@ybl','fraud.doubler@wzrd','kyc.update@micros','prize.winner@paytm','crypto.doubler@wzrd','lottery.claim@upi']);
 // Local storage for transaction history + AI reports (reduces Firebase writes)
@@ -697,10 +700,20 @@ async function pay(){
   $('payBtn').disabled=true;$('payBtn').textContent='Processing…';
   $('payResult').innerHTML='<p class="text-gray-500 text-sm">Scanning…</p>';
 
+  // Local-ledger features — the AI/rule engine sees THIS device's real history
+  const myUid=account.uid||account.fake_account_no;
+  const myLocal=getLocalTxns().filter(t=>t.sender_account_no===myUid);
+  const myApproved=myLocal.filter(t=>t.status==='APPROVED');
+  const localAvg=myApproved.length?myApproved.reduce((s,t)=>s+(+t.amount||0),0)/myApproved.length:0;
+  const hourAgo=Date.now()-3600000;
   const res=await api('/scan-transaction',{
     sender_gmail:account.gmail,
     receiver_upi:receiver,
-    amount:amount
+    amount:amount,
+    avg_spend:myApproved.length>=3?localAvg:undefined,
+    past_flags:Math.max(account.past_flags||0,myLocal.filter(t=>t.status==='BLOCKED').length),
+    txns_last_hour:myLocal.filter(t=>(+t.created_at||0)>hourAgo).length,
+    receiver_txns:getLocalTxns().filter(t=>t.receiver_identifier===receiver||t.receiver_upi===receiver).length
   });
 
   clearInterval(scanInterval);
@@ -1145,33 +1158,42 @@ FG_CH && FG_CH.addEventListener('message', e=>{
 async function loadHistory(){
   if(!account)return;
 
-  // Load from localStorage first (fast, reduces Firebase reads)
+  // Source of truth = localStorage (this device's ledger). Backend fetch only
+  // supplements RECEIVED payments from other accounts that can't exist locally.
   const localTxns=getLocalTxns();
   const myUpi=account.sim_upi;
   const myUid=account.uid||account.fake_account_no;
 
-  // Filter local transactions for this account
   const localSent=localTxns.filter(t=>t.sender_account_no===myUid);
-  const localReceived=localTxns.filter(t=>t.receiver_identifier===myUpi);
+  const localReceived=localTxns.filter(t=>t.receiver_identifier===myUpi||t.receiver_upi===myUpi);
 
-  // Also fetch from backend for cross-device sync (optional, reduces if offline)
-  let backendTxns=[];
+  // Fetch backend only for cross-account received txns (sender is someone else)
+  let backendReceived=[];
   try{
     const res=await api('/transaction-history',{sender_gmail:account.gmail});
-    if(res&&res.ok)backendTxns=res.transactions||[];
-  }catch(e){/* Backend unavailable, use local only */}
+    if(res&&res.ok){
+      backendReceived=(res.transactions||[]).filter(t=>
+        (t.receiver_identifier===myUpi||t.receiver===myUpi||t.receiver_upi===myUpi)&&
+        t.sender_account_no!==myUid &&
+        !localTxns.find(l=>l.masked_id===t.masked_id)
+      );
+    }
+  }catch(e){/* Backend unavailable — local ledger still complete for own txns */}
 
-  // Merge: prefer backend, fallback to local
-  const allTxns=[...backendTxns,...localTxns.filter(l=>!backendTxns.find(b=>b.masked_id===l.masked_id))];
-  const txs=allTxns.slice(0,20); // Show last 20
+  // Own transactions always come from localStorage; merge received extras, newest first
+  const ownTxns=localTxns.filter(t=>t.sender_account_no===myUid||t.receiver_identifier===myUpi||t.receiver_upi===myUpi);
+  const allTxns=[...ownTxns,...backendReceived];
+  allTxns.sort((a,b)=>(+b.created_at||0)-(+a.created_at||0));
+  const txns=allTxns.slice(0,20); // Show last 20
+  _historyTxns=txns;
 
-  if(!txs.length){$('historyList').innerHTML='<p class="text-gray-400">No transactions yet</p>';return}
+  if(!txns.length){$('historyList').innerHTML='<p class="text-gray-400">No transactions yet</p>';return}
 
   // Separate sent and received for clear proof
   _txMap={};
-  txs.forEach(t=>{if(t.masked_id)_txMap[t.masked_id]=t;});
-  const sent=txs.filter(t=>t.sender_account_no===myUid);
-  const received=txs.filter(t=>t.receiver_identifier===myUpi||t.receiver_upi===myUpi);
+  txns.forEach(t=>{if(t.masked_id)_txMap[t.masked_id]=t;});
+  const sent=txns.filter(t=>t.sender_account_no===myUid);
+  const received=txns.filter(t=>t.receiver_identifier===myUpi||t.receiver_upi===myUpi||t.receiver===myUpi);
 
   let html='';
 
@@ -1381,6 +1403,38 @@ async function exportStatementCSV(){
   a.click();
   a.remove();
   URL.revokeObjectURL(a.href);
+}
+
+// ── Per-user statement CSV (own local ledger only) ──
+function exportHistoryCSV(){
+  const txns=(_historyTxns&&_historyTxns.length)?_historyTxns:getLocalTxns();
+  if(!txns.length){alert('No transactions to export yet');return}
+  const myUid=account?(account.uid||account.fake_account_no):'';
+  const myUpi=account?account.sim_upi:'';
+  const own=txns.filter(t=>t.sender_account_no===myUid||t.receiver_identifier===myUpi||t.receiver_upi===myUpi||t.receiver===myUpi);
+  const rows=(own.length?own:txns).slice().sort((a,b)=>(+b.created_at||0)-(+a.created_at||0));
+  if(!rows.length){alert('No transactions to export yet');return}
+  const aiReports=getLocalAIReports();
+  const header=['txn_id','timestamp_utc','direction','counterparty','amount_inr','risk_score','decision','triggered_rules','ai_report_available'];
+  const csv=[header.join(','),...rows.map(t=>{
+    const isSent=t.sender_account_no===myUid;
+    return [
+      t.masked_id||'',
+      t.created_at?new Date(+t.created_at).toISOString():'',
+      isSent?'DEBIT':'CREDIT',
+      isSent?(t.receiver||t.receiver_identifier||''):(t.sender_account_no||'—'),
+      t.amount??'',
+      t.risk_score??'',
+      t.status||'',
+      (t.flags||t.triggered_rules||[]).join('; '),
+      aiReports[t.masked_id]?'yes':'no'
+    ].map(_csvEsc).join(',');
+  })].join('\r\n');
+  const blob=new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=`statement_${myUid||'account'}_${new Date().toISOString().slice(0,10)}.csv`;
+  document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(a.href);
 }
 
 // ── QR ──
