@@ -61,6 +61,74 @@
   @keyframes radarSweep{to{transform:rotate(360deg)}}
   .think-line{animation:thinkIn .25s ease-out}
   @keyframes thinkIn{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
+
+  /* ── AI Guardian Bot ── */
+  :root{
+    --bg: #f4f5f7;
+    --surface: #ffffff;
+    --text: #111827;
+    --muted: #6b7280;
+    --border: #e5e7eb;
+    --primary: #111827;
+    --safe: #10b981;
+    --safe-glow: rgba(16, 185, 129, 0.35);
+    --danger: #ef4444;
+    --danger-glow: rgba(239, 68, 68, 0.4);
+    --thinking: #3b82f6;
+  }
+  .bot-card{
+    margin: 16px 16px 8px;
+    background: var(--surface);
+    border-radius: 20px;
+    padding: 14px 18px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    border: 1px solid var(--border);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.03);
+    transition: border-color 0.3s ease, box-shadow 0.3s ease;
+  }
+  .fg-bot{
+    flex-shrink: 0;
+    animation: botFloat 3.2s ease-in-out infinite;
+  }
+  .bot-visor{transition: fill 0.35s ease}
+  .eye{transition: all 0.25s ease;transform-origin: center}
+
+  /* Idle Blinking */
+  .bot-card.idle .eye{animation: eyeBlink 4.5s infinite}
+
+  /* Typing State */
+  .bot-card.typing .left-eye{transform: translate(-4px, 3px) scale(0.9);fill: #38bdf8}
+  .bot-card.typing .right-eye{transform: translate(4px, 3px) scale(0.9);fill: #38bdf8}
+
+  /* Thinking / Scanning State */
+  .bot-card.thinking{border-color: var(--thinking)}
+  .bot-card.thinking .eye{fill: #60a5fa;animation: eyeScan 0.6s alternate infinite ease-in-out}
+  .bot-card.thinking .bot-antenna-tip{fill: #3b82f6}
+
+  /* Safe / Approved State (Full Green Visor) */
+  .bot-card.safe{border-color: var(--safe);box-shadow: 0 6px 20px var(--safe-glow)}
+  .bot-card.safe .bot-visor{fill: var(--safe)}
+  .bot-card.safe .eye{fill: #ffffff;transform: scale(1.15)}
+
+  /* Blocked / Fraud State (Full Red Visor) */
+  .bot-card.blocked{border-color: var(--danger);box-shadow: 0 6px 22px var(--danger-glow);animation: headShake 0.45s ease-in-out}
+  .bot-card.blocked .bot-visor{fill: var(--danger)}
+  .bot-card.blocked .bot-eyes{opacity: 0}
+  .bot-card.blocked .bot-alert-marks{opacity: 1}
+
+  .bot-status-info{display: flex;flex-direction: column;gap: 6px}
+  .bot-badge{align-self: flex-start;font-size: 0.65rem;font-weight: 800;padding: 3px 8px;border-radius: 999px;background: #111827;color: #ffffff;letter-spacing: 0.06em}
+  .bot-card.safe .bot-badge{background: var(--safe)}
+  .bot-card.blocked .bot-badge{background: var(--danger)}
+  .bot-card.thinking .bot-badge{background: var(--thinking)}
+  .bot-speech{font-size: 0.85rem;color: var(--text);line-height: 1.35;font-weight: 500}
+
+  @keyframes botFloat{0%, 100% { transform: translateY(0); }50% { transform: translateY(-4px); }}
+  @keyframes eyeBlink{0%, 92%, 100% { transform: scaleY(1); }95% { transform: scaleY(0.1); }}
+  @keyframes eyeScan{0% { transform: translateX(-8px); }100% { transform: translateX(8px); }}
+  @keyframes headShake{0%, 100% { transform: translateX(0); }25% { transform: translateX(-6px); }50% { transform: translateX(6px); }75% { transform: translateX(-4px); }}
 </style>
 </head>
 <body>
@@ -73,9 +141,44 @@
       <p class="text-xs text-gray-500 uppercase tracking-widest">UPI Payment</p>
     </div>
     <div class="flex items-center gap-2">
+      <button id="soundToggle" class="w-8 h-8 rounded-full bg-gray-100 hover:bg-neutral-50 flex items-center justify-center text-gray-500 hover:text-neutral-600 transition text-sm font-bold" title="Toggle Bot Sound">🔊</button>
       <button onclick="refreshAccount(this)" title="Refresh balance & data" class="w-8 h-8 rounded-full bg-gray-100 hover:bg-neutral-50 flex items-center justify-center text-gray-500 hover:text-neutral-600 transition text-sm font-bold">↻</button>
       <div id="balanceChip" class="balance-display hidden"></div>
     </div>
+  </div>
+</div>
+
+<!-- AI Guardian Bot -->
+<div id="botCard" class="bot-card idle">
+  <div class="bot-wrapper">
+    <svg class="fg-bot" viewBox="0 0 200 180" width="80" height="72">
+      <!-- Antenna -->
+      <line x1="100" y1="52" x2="100" y2="26" stroke="#9aa0a6" stroke-width="6" stroke-linecap="round" />
+      <circle cx="100" cy="20" r="10" fill="#b0b5ba" class="bot-antenna-tip" />
+      <!-- Top Head Bump -->
+      <rect x="78" y="46" width="44" height="14" rx="7" fill="#cfd4d9" />
+      <!-- Side Ears -->
+      <rect x="18" y="84" width="20" height="36" rx="10" fill="#cfd4d9" />
+      <rect x="162" y="84" width="20" height="36" rx="10" fill="#cfd4d9" />
+      <!-- Main Head -->
+      <rect x="28" y="54" width="144" height="96" rx="46" fill="#d8dde2" />
+      <!-- Visor Screen -->
+      <rect x="46" y="72" width="108" height="60" rx="26" fill="#18181b" class="bot-visor" />
+      <!-- Eyes -->
+      <g class="bot-eyes">
+        <circle cx="78" cy="102" r="11" fill="#1ef2e6" class="eye left-eye" />
+        <circle cx="122" cy="102" r="11" fill="#1ef2e6" class="eye right-eye" />
+      </g>
+      <!-- Alert/Expression Overlay (Hidden by default) -->
+      <g class="bot-alert-marks" opacity="0">
+        <path d="M68 92 L88 106 M88 92 L68 106" stroke="#ffffff" stroke-width="4" stroke-linecap="round" />
+        <path d="M112 92 L132 106 M132 92 L112 106" stroke="#ffffff" stroke-width="4" stroke-linecap="round" />
+      </g>
+    </svg>
+  </div>
+  <div class="bot-status-info">
+    <span class="bot-badge" id="botBadge">AI GUARD ACTIVE</span>
+    <p class="bot-speech" id="botSpeech">Ready. Monitoring transaction patterns in real time.</p>
   </div>
 </div>
 
@@ -445,10 +548,12 @@ function showTab(t){
 async function init(){
   const gmail=$('gmail').value.trim();
   if(!gmail||!gmail.includes('@')){$('loginError').textContent='Enter a valid Gmail';$('loginError').classList.remove('hidden');return}
+  setBotState('thinking','CONNECTING...','Authenticating account & claiming UID…');
+  sfx.thinkingPulse();
   $('loginBtn').disabled=true;$('loginBtn').textContent='Loading…';
   const res=await api('/account/init',{gmail,uid:$('uidPick').value||null});
   $('loginBtn').disabled=false;$('loginBtn').textContent='Get UPI Account';
-  if(!res.ok){$('loginError').textContent=res.error||'Failed';$('loginError').classList.remove('hidden');return}
+  if(!res.ok){$('loginError').textContent=res.error||'Failed';$('loginError').classList.remove('hidden');setBotState('idle','ERROR','Account creation failed. Please try again.');return}
   account=res.account;
   $('loginScreen').classList.add('hidden');
   $('mainApp').classList.remove('hidden');
@@ -456,6 +561,9 @@ async function init(){
   $('balanceChip').classList.remove('hidden');
   updateAccountUI();
   loadUidOptions();
+  setBotState('safe','ACCOUNT READY','UPI account created. Ready for transactions.');
+  sfx.safeChime();
+  resetBotToIdle(4000);
 }
 
 function updateAccountUI(){
@@ -505,29 +613,35 @@ async function pay(){
   const amount=parseFloat($('amount').value);
   if(!receiver){$('payResult').innerHTML='<p class="text-red-500 text-sm">Enter receiver UPI</p>';return}
   if(!amount||amount<=0){$('payResult').innerHTML='<p class="text-red-500 text-sm">Enter valid amount</p>';return}
-  
+
+  // Bot: thinking state
+  setBotState('thinking','SCANNING RISK...','Checking behavioral forensics & receiver reputation...');
+  sfx.thinkingPulse();
+  const scanInterval=setInterval(()=>sfx.thinkingPulse(),320);
+
   $('payBtn').disabled=true;$('payBtn').textContent='Processing…';
   $('payResult').innerHTML='<p class="text-gray-500 text-sm">Scanning…</p>';
-  
+
   const res=await api('/scan-transaction',{
     sender_gmail:account.gmail,
     receiver_upi:receiver,
     amount:amount
   });
-  
+
+  clearInterval(scanInterval);
   $('payBtn').disabled=false;$('payBtn').textContent='Send Money';
-  
+
   if(!res.ok){$('payResult').innerHTML=`<p class="text-red-500 text-sm">${res.error||'Failed'}</p>`;return}
-  
+
   account=res.account;
   updateAccountUI();
   // Force balance refresh
   $('accountBalance').textContent='₹'+(+account.balance).toLocaleString('en-IN');
   $('balanceChip').textContent='₹'+(+account.balance).toLocaleString('en-IN');
-  
+
   const score=res.risk_score;
   const blocked=score>40;
-  
+
   // Show risk card
   $('riskCard').classList.remove('hidden');
   $('riskScore').textContent=score;
@@ -538,14 +652,20 @@ async function pay(){
     <div class="flex justify-between ${r.triggered?'text-amber-600':'text-gray-400'}">
       <span>${r.code}</span><span class="mono">${r.triggered?'+'+r.points:'—'}</span>
     </div>`).join('');
-  
+
   if(blocked){
     $('payResult').innerHTML=`<div class="bg-red-50 border border-red-200 rounded-xl p-3"><p class="text-red-600 font-black">⛔ BLOCKED BY FRAUDGUARD AI</p><p class="text-xs text-red-500 mt-1">Risk score ${score}/100 exceeded threshold 40 — payment declined, no money moved</p></div>`;
     $('aiCard').classList.remove('hidden');
     $('aiReport').textContent='Generating forensic analysis…';
+    // Bot: blocked state
+    setBotState('blocked','TRANSACTION BLOCKED',`High anomaly risk detected for ₹${amount.toLocaleString('en-IN')} to ${receiver}.`);
+    sfx.blockedAlarm();
   }else{
     $('payResult').innerHTML=`<p class="text-neutral-600 font-bold">SUCCESS — ₹${amount.toLocaleString('en-IN')} sent</p>`;
     $('aiCard').classList.add('hidden');
+    // Bot: safe state
+    setBotState('safe','VERIFIED & SENT',`₹${amount.toLocaleString('en-IN')} safely transferred to ${receiver}.`);
+    sfx.safeChime();
   }
 
   // AI verification overlay runs after EVERY payment, then receipt
@@ -577,6 +697,8 @@ function closeAiOverlay(){
   clearTimeout(aiTimer);aiTypeToken++;
   $('aiOverlay').classList.add('hidden');
   const cb=aiDoneCb;aiDoneCb=null;cb&&cb();
+  // Reset bot to idle after overlay closes
+  resetBotToIdle(2000);
 }
 async function typeInto(el,text){
   const tok=++aiTypeToken;el.textContent='';
@@ -597,6 +719,10 @@ async function runAiVerification(res,onDone){
   $('aiThinking').classList.add('hidden');$('aiThinking').innerHTML='';
   $('aiInner').style.borderColor='#d4d4d4';
 
+  // Bot: thinking state during scan
+  setBotState('thinking','AI ANALYZING...','Evaluating 8 fraud rules against live ledger…');
+  sfx.thinkingPulse();
+
   await new Promise(r=>setTimeout(r,900)); // analysis beat
 
   $('aiScanAnim').classList.add('hidden');
@@ -609,12 +735,12 @@ async function runAiVerification(res,onDone){
   // ── Stage 1: live "AI thinking" stream — real values vs real thresholds ──
   const inr=n=>`₹${(+n||0).toLocaleString('en-IN')}`;
   const RULE_EVAL={
-    VALUE_SPIKE:()=>`${inr(f.amount)} vs limit ${inr(5*f.avg_spend)} (5× avg ${inr(f.avg_spend)})`,
+    VALUE_SPIKE:()=>`${inr(f.amount)} vs limit ${inr(Math.max(25*f.avg_spend,50000))} (25× avg ${inr(f.avg_spend)} or ≥₹50,000)`,
     NETWORK_LAYERING:()=>`hops=${f.downstream_hops??'—'} vs limit 3`,
     RECEIVER_REPUTATION:()=>`recv_age=${f.receiver_age_days??'—'}d · recv_blocks=${f.receiver_flags??0} · acct_blocks=${f.account_flags??0} (trip: <14d / >0 / ≥5)`,
     FIRST_TIME_RECEIVER:()=>`prior txns to this UPI = ${f.receiver_txns??0} (trip: 0)`,
-    BALANCE_EXPOSURE:()=>`${inr(f.amount)} vs 40% of ${inr(f.balance)} = ${inr(0.4*f.balance)}`,
-    ROUND_AMOUNT:()=>`${inr(f.amount)} ${f.amount>=5000&&f.amount%1000===0?'is':'is NOT'} a round ≥₹5,000`,
+    BALANCE_EXPOSURE:()=>`${inr(f.amount)} vs 50% of ${inr(f.balance)} = ${inr(0.5*f.balance)}`,
+    ROUND_AMOUNT:()=>`${inr(f.amount)} ${f.amount>=50000&&f.amount%1000===0?'is':'is NOT'} a round ≥₹50,000`,
     NIGHT_WINDOW:()=>`txn hour IST = ${f.txn_hour??'—'} (trip window 0–4)`,
     VELOCITY_ANOMALY:()=>`${f.txns_last_hour??0} txns in last hour vs limit 2`,
   };
@@ -644,6 +770,15 @@ async function runAiVerification(res,onDone){
        <p class="text-xs text-gray-400 mt-1">Score ${score}/100 exceeded safety threshold 40</p>`
     : `<span class="text-neutral-400 font-black text-lg">✓ ACCOUNT VERIFIED</span>
        <p class="text-xs text-gray-400 mt-1">Not suspicious — transaction is within normal limits</p>`;
+
+  // Bot: update state based on verdict
+  if(blocked){
+    setBotState('blocked','FRAUD DETECTED',`Risk score ${score}/100 exceeded threshold. Account flagged.`);
+    sfx.blockedAlarm();
+  }else{
+    setBotState('safe','TRANSACTION SAFE',`Risk score ${score}/100 within tolerance. Transaction approved.`);
+    sfx.safeChime();
+  }
 
   // Rule-by-rule verification lines — live data, zero AI tokens needed
   $('aiChecks').innerHTML = rules.map(r=>`
@@ -1099,5 +1234,6 @@ window.addEventListener('DOMContentLoaded',()=>{
   loadUidOptions();
 });
 </script>
+<script src="bot.js"></script>
 </body>
 </html>

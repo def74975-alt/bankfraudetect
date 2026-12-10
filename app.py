@@ -67,19 +67,21 @@ def ai_provider() -> str:
 # Deterministic rule-based scorer — every feature is computed live from the
 # ledger (rolling avg_spend, real account age, live blocked counts, receiver
 # history, hourly velocity, balance exposure). Weights are fixed and explainable.
+# Scaled for 10 lakh balances — thresholds catch suspicious amounts
+# without blocking normal payments. Flag money: 30k, 50k, 1L, 5L+
 RULE_DEFS = [
-    ("VALUE_SPIKE", "amount >= 5x live avg_spend", 35,
-     lambda f: f["amount"] >= 5 * f["avg_spend"]),
+    ("VALUE_SPIKE", "amount >= 25x live avg_spend OR >= ₹50,000", 35,
+     lambda f: f["amount"] >= max(25 * f["avg_spend"], 50000)),
     ("NETWORK_LAYERING", "downstream_hops >= 3", 35,
      lambda f: f["downstream_hops"] >= 3),
     ("RECEIVER_REPUTATION", "receiver age < 14d OR receiver has blocked txns OR account >=5 prior blocks", 30,
      lambda f: f["receiver_age_days"] < 14 or f["receiver_flags"] > 0 or f["account_flags"] >= 5),
     ("FIRST_TIME_RECEIVER", "receiver UPI has zero prior transactions", 10,
      lambda f: f["receiver_txns"] == 0),
-    ("BALANCE_EXPOSURE", "amount > 40% of live balance", 15,
-     lambda f: f["balance"] > 0 and f["amount"] > 0.4 * f["balance"]),
-    ("ROUND_AMOUNT", "round amount >= ₹5,000 (multiple of 1000)", 10,
-     lambda f: f["amount"] >= 5000 and f["amount"] % 1000 == 0),
+    ("BALANCE_EXPOSURE", "amount > 50% of live balance", 15,
+     lambda f: f["balance"] > 0 and f["amount"] > 0.5 * f["balance"]),
+    ("ROUND_AMOUNT", "round amount >= ₹50,000 (multiple of 1000)", 10,
+     lambda f: f["amount"] >= 50000 and f["amount"] % 1000 == 0),
     ("NIGHT_WINDOW", "transaction initiated 00:00–05:00 IST", 10,
      lambda f: 0 <= f["txn_hour"] < 5),
     ("VELOCITY_ANOMALY", ">=2 transactions in the last hour", 10,

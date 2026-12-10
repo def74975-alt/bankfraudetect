@@ -657,14 +657,17 @@ async function seedHistory(account, accountId) {
 }
 
 // ── Deterministic rule-based scorer — live features only ──
+// Scaled for 10 lakh balances — thresholds catch suspicious amounts
+// without blocking normal payments. Flag money: 30k, 50k, 1L, 5L+
 const RULE_DEFS = [
-  ['VALUE_SPIKE', 'amount >= 5x live avg_spend', 35, (f) => f.amount >= 5 * f.avg_spend],
+  ['VALUE_SPIKE', 'amount >= 25x live avg_spend OR >= ₹50,000', 35,
+    (f) => f.amount >= Math.max(25 * f.avg_spend, 50000)],
   ['NETWORK_LAYERING', 'downstream_hops >= 3', 35, (f) => f.downstream_hops >= 3],
   ['RECEIVER_REPUTATION', 'receiver age < 14d OR receiver has blocked txns OR account has >=5 prior blocks', 30,
     (f) => f.receiver_age_days < 14 || f.receiver_flags > 0 || f.account_flags >= 5],
   ['FIRST_TIME_RECEIVER', 'receiver UPI has zero prior transactions', 10, (f) => f.receiver_txns === 0],
-  ['BALANCE_EXPOSURE', 'amount > 40% of live balance', 15, (f) => f.balance > 0 && f.amount > 0.4 * f.balance],
-  ['ROUND_AMOUNT', 'round amount >= ₹5,000 (multiple of 1000)', 10, (f) => f.amount >= 5000 && f.amount % 1000 === 0],
+  ['BALANCE_EXPOSURE', 'amount > 50% of live balance', 15, (f) => f.balance > 0 && f.amount > 0.5 * f.balance],
+  ['ROUND_AMOUNT', 'round amount >= ₹50,000 (multiple of 1000)', 10, (f) => f.amount >= 50000 && f.amount % 1000 === 0],
   ['NIGHT_WINDOW', 'transaction initiated 00:00–05:00 IST', 10, (f) => f.txn_hour >= 0 && f.txn_hour < 5],
   ['VELOCITY_ANOMALY', '>=2 transactions in the last hour', 10, (f) => f.txns_last_hour >= 2],
 ];
