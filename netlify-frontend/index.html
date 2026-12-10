@@ -371,7 +371,10 @@
       <div class="card p-4">
         <div class="flex justify-between items-center mb-3">
           <h3 class="font-bold">Live Transaction Feed</h3>
-          <button onclick="loadAdmin()" class="text-xs text-gray-500">Refresh</button>
+          <div class="flex gap-3">
+            <button onclick="exportStatementCSV()" class="text-xs text-emerald-600 font-semibold">⬇ Export CSV</button>
+            <button onclick="loadAdmin()" class="text-xs text-gray-500">Refresh</button>
+          </div>
         </div>
         <div id="adminFeed" class="text-xs space-y-2 max-h-96 overflow-y-auto">
           <p class="text-gray-400">No transactions yet</p>
@@ -1318,6 +1321,50 @@ async function loadAdmin(){
       </div>
     </div>`;
   }).join('')||'<p class="text-gray-400">No transactions yet</p>';
+}
+
+// ── CSV Statement Export (bank / third-party software ingest) ──
+function _csvEsc(v){
+  v=(v??'').toString();
+  return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;
+}
+async function exportStatementCSV(){
+  const res=await api('/admin/accounts',{password:adminPw});
+  if(!res||!res.authed){alert('Admin session expired — re-unlock the panel');return}
+  // Merge server feed (blocked + synced txns) with local approved txns, deduped by masked_id
+  const map=new Map();
+  (res.feed||[]).forEach(t=>{if(t&&t.masked_id)map.set(t.masked_id,t)});
+  getLocalTxns().forEach(t=>{if(t&&t.masked_id&&!map.has(t.masked_id))map.set(t.masked_id,t)});
+  const txns=[...map.values()].sort((a,b)=>(+b.created_at||0)-(+a.created_at||0));
+  if(!txns.length){alert('No transactions to export yet');return}
+  const aiReports=getLocalAIReports();
+  const header=['txn_id','timestamp_utc','sender_account','receiver_upi','amount_inr','risk_score','decision','triggered_rules','source','ai_report_available'];
+  const rows=txns.map(t=>{
+    const flags=(t.flags||[]).join('; ');
+    return [
+      t.masked_id||'',
+      t.created_at?new Date(+t.created_at).toISOString():'',
+      t.sender_account_no||'',
+      t.receiver||t.receiver_identifier||'',
+      t.amount??'',
+      t.risk_score??'',
+      t.status||'',
+      flags,
+      t.local?'local_only':'firestore',
+      aiReports[t.masked_id]?'yes':'no'
+    ].map(_csvEsc).join(',');
+  });
+  const csv=[header.join(','),...rows].join('\r\n');
+  const blob=new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');
+  const d=new Date();
+  const stamp=d.toISOString().slice(0,10);
+  a.href=URL.createObjectURL(blob);
+  a.download=`fraudguard_statement_${stamp}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(a.href);
 }
 
 // ── QR ──
