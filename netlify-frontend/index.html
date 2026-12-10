@@ -721,10 +721,10 @@ async function runAiVerification(res,onDone){
     ].map(t=>`<div class="think-line text-neutral-300">▸ ${t}</div>`).join('');
     // Suspicious: stays open until user presses "Got it" (closeAiOverlay fires onDone)
   }else{
-    // Clean path — still show the system worked, then auto-hide
+    // Clean path — show the system worked; stays open until user presses "Got it"
     $('aiActions').classList.remove('hidden');
     $('aiActions').innerHTML=`<div class="think-line text-neutral-300">▸ ✓ Funds settled atomically · avg_spend recomputed · AI forensic bypassed (score ≤40 gate)</div>`;
-    aiTimer=setTimeout(closeAiOverlay,4500); // clean auto-hides, then receipt
+    $('aiCloseBtn').classList.remove('hidden');
   }
 }
 
