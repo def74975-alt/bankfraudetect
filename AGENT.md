@@ -27,7 +27,7 @@
    - Decision gate: `risk_score <= 40` → APPROVED instantly (funds deducted atomically, AI bypassed); `> 40` → BLOCKED (no deduction, account `past_flags` +1, AI forensic stream triggered). Account `risk_status` → FLAGGED at ≥5 past flags.
    - New accounts are seeded with a deterministic ~20–28 txn UPI history (seeded by gmail hash) so features are real data from the first scan.
 4. **Atomic ledger writes.** All balance updates + `avg_spend` rolling updates + transaction inserts happen inside `BEGIN IMMEDIATE` SQLite transactions so concurrent clicks cannot corrupt state.
-5. **Firebase is an optional mirror.** Firestore sync uses deterministic doc IDs (`sha256(normalized_gmail)`) for exact-match reads/writes. If credentials are absent, an in-memory fallback keeps local runs working — nothing ever hard-fails on missing Firebase config.
+5. **Datastore: PocketBase primary → Firestore fallback → memory.** `POCKETBASE_URL` set → self-hosted PocketBase (collections `accounts`/`transactions`/`uid_pool`, doc ids kept in `fid` field, schema via `scripts/pocketbase-setup.mjs`). Otherwise Firebase (admin SDK → client REST → memory). `sync_backend` reports which is live.
 6. **Secrets stay server-side.** Local: `GEMINI_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`, `FIREBASE_*` in `.env`. Production: same keys as **Netlify environment variables** (Site settings → Environment variables), incl. `FIREBASE_SERVICE_ACCOUNT_JSON`. Never exposed to the browser bundle.
 
 ## Data Flow

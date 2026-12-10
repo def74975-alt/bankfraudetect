@@ -33,6 +33,108 @@ async function getStore() {
   const apiKey = envKey('FIREBASE_API_KEY');
   const projectId = envKey('FIREBASE_PROJECT_ID');
   const appId = envKey('FIREBASE_APP_ID');
+  const pbUrl = envKey('POCKETBASE_URL').replace(/\/+$/, '');
+
+  // ── PocketBase store (primary) — open-source BaaS, hosted anywhere ──
+  // Collections: accounts, transactions, uid_pool. Our Firestore-style doc id
+  // is kept in a `fid` text field; PocketBase assigns its own record id.
+  // Requires collections created once via scripts/pocketbase-setup.mjs and
+  // public API rules (empty rules) — see AGENT.md.
+  if (pbUrl) {
+    try {
+      const req = async (path, opts = {}) => {
+        const r = await fetch(`${pbUrl}${path}`, {
+          method: opts.method || 'GET',
+          headers: { 'Content-Type': 'application/json' },
+          body: opts.body ? JSON.stringify(opts.body) : undefined,
+        });
+        if (r.status === 404) return null;
+        if (!r.ok) throw new Error(`pocketbase ${r.status}: ${(await r.text()).slice(0, 200)}`);
+        return r.json();
+      };
+      const esc = (v) => String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      const filtVal = (v) => (typeof v === 'number' ? String(v) : `"${esc(v)}"`);
+      const SYS = ['id', 'collectionId', 'collectionName', 'expand', 'created', 'updated'];
+      const clean = (rec) => {
+        if (!rec) return rec;
+        const out = {};
+        for (const [k, v] of Object.entries(rec)) if (!SYS.includes(k)) out[k] = v;
+        return out;
+      };
+      const findByFid = async (col, fid) => {
+        const d = await req(`/api/collections/${col}/records?filter=fid%3D%22${encodeURIComponent(esc(fid))}%22&perPage=1`);
+        return ((d && d.items) || [])[0] || null;
+      };
+      const norm = (rec, fid) => rec
+        ? { exists: true, id: fid || rec.fid || rec.id, data: () => clean(rec) }
+        : { exists: false, id: null, data: () => null };
+
+      _store = {
+        mode: 'pocketbase',
+        async getDoc(path) {
+          const [col, fid] = path.split('/');
+          return norm(await findByFid(col, fid), fid);
+        },
+        async setDoc(path, data) {
+          const [col, fid] = path.split('/');
+          const existing = await findByFid(col, fid);
+          if (existing) {
+            await req(`/api/collections/${col}/records/${existing.id}`, { method: 'PATCH', body: data });
+          } else {
+            await req(`/api/collections/${col}/records`, { method: 'POST', body: { ...data, fid } });
+          }
+        },
+        async addDoc(col, data) {
+          const d = await req(`/api/collections/${col}/records`, { method: 'POST', body: data });
+          return d.id;
+        },
+        async queryDocs(col, wheres = [], order = null, lim = 50) {
+          // Build PB filter (only '==' is used by callers) and paginate
+          const parts = (wheres || [])
+            .filter(([, op]) => op === '==')
+            .map(([f, , v]) => `${f}=${filtVal(v)}`);
+          const filter = parts.length ? `filter=${encodeURIComponent(parts.join(' && '))}` : '';
+          const sort = order ? `&sort=${order.dir === 'asc' ? '' : '-'}${order.field}` : '';
+          const out = [];
+          for (let page = 1; out.length < lim; page++) {
+            const d = await req(`/api/collections/${col}/records?${filter}&perPage=200&page=${page}${sort}`);
+            const items = (d && d.items) || [];
+            for (const rec of items) out.push({ id: rec.fid || rec.id, ...clean(rec) });
+            if (!d || page >= (d.totalPages || 1) || !items.length) break;
+          }
+          return out.slice(0, lim);
+        },
+        async runTx(fn) {
+          // PB has no multi-doc transactions — emulate like the Firestore REST
+          // path: reads happen live, writes applied after fn() resolves.
+          const ops = [];
+          const t = {
+            get: async (p) => {
+              const [col, fid] = p.split('/');
+              return norm(await findByFid(col, fid), fid);
+            },
+            set: (p, d) => ops.push({ p, d, full: true }),
+            update: (p, d) => ops.push({ p, d, full: false }),
+          };
+          await fn(t);
+          for (const op of ops) {
+            const [col, fid] = op.p.split('/');
+            const existing = await findByFid(col, fid);
+            if (existing) {
+              await req(`/api/collections/${col}/records/${existing.id}`, { method: 'PATCH', body: op.d });
+            } else {
+              await req(`/api/collections/${col}/records`, { method: 'POST', body: { ...op.d, fid } });
+            }
+          }
+        },
+      };
+      return _store;
+    } catch (e) {
+      _storeError = `pocketbase: ${e.message}`;
+      console.error('[pocketbase] init failed:', e.message);
+      _store = null;
+    }
+  }
 
   try {
     if (saJson) {
@@ -176,6 +278,7 @@ async function getStore() {
 function storeDebug() {
   return {
     hasStore: !!_store, tried: _storeTried, error: _storeError,
+    pocketbase: !!envKey('POCKETBASE_URL'),
     saJson: !!envKey('FIREBASE_SERVICE_ACCOUNT_JSON'),
     webConfig: !!(envKey('FIREBASE_API_KEY') && envKey('FIREBASE_PROJECT_ID') && envKey('FIREBASE_APP_ID')),
   };
@@ -846,6 +949,7 @@ function accountIdOf(a) { return a.id || a.gmail_hash; }
 
 function storeMode() {
   // cheap sync hint for status text; actual store resolves lazily
+  if (envKey('POCKETBASE_URL')) return 'pocketbase';
   if (envKey('FIREBASE_SERVICE_ACCOUNT_JSON')) return 'firestore-admin';
   if (envKey('FIREBASE_API_KEY') && envKey('FIREBASE_PROJECT_ID') && envKey('FIREBASE_APP_ID')) return 'firestore';
   return 'memory-fallback';
