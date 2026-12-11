@@ -626,10 +626,27 @@ async function api(p,b){
   const r=await fetch(API_BASE+p,{method:'POST',headers:{'Content-Type':'application/json'},body:_apiBody(b)});
   return r.json();
 }
-function savePbUrl(){
-  _pbUrl=($('pbUrlInput').value||'').trim().replace(/\/+$/,'');
+async function savePbUrl(){
+  const url=($('pbUrlInput').value||'').trim().replace(/\/+$/,'');
+  const st=$('pbStatus');
+  if(url){
+    st.textContent='handshake… pinging '+url+'/api/health';
+    try{
+      const ac=new AbortController();const to=setTimeout(()=>ac.abort(),6000);
+      const h=await fetch(url+'/api/health',{signal:ac.signal});
+      clearTimeout(to);
+      if(!h.ok)throw new Error('HTTP '+h.status);
+      const j=await h.json().catch(()=>({}));
+      st.textContent='✓ PocketBase reachable — code '+(j.code||'ok')+' · connecting backend…';
+    }catch(e){
+      st.textContent='✗ unreachable ('+(e.name==='AbortError'?'timeout':e.message)+') — saving anyway, Firebase fallback will cover until it\'s up';
+    }
+  }else{
+    st.textContent='cleared — using server default backend';
+  }
+  _pbUrl=url;
   localStorage.setItem(PB_URL_KEY,_pbUrl);
-  loadAdmin();
+  setTimeout(loadAdmin,900); // refresh → sync_backend line shows the live store
 }
 
 // ── Tabs ──
