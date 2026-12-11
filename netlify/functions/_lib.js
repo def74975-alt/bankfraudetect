@@ -18,8 +18,12 @@ let _storeError = null;
 // Runtime PocketBase URL override — sent per-request by the admin UI so the
 // backend URL can change (e.g. new Colab tunnel) without env var redeploys.
 let _pbUrlOverride = null;
+let _llmUrlOverride = null;
 function setPbUrl(u) {
   _pbUrlOverride = (u || '').trim().replace(/\/+$/, '') || null;
+}
+function setLlmUrl(u) {
+  _llmUrlOverride = (u || '').trim().replace(/\/+$/, '') || null;
 }
 const _mem = { accounts: new Map(), txns: new Map(), pool: new Map() }; // gmailHash -> account, maskedId -> txn, uid -> {gmail,claimed_at}
 const POOL_SIZE = 50;
@@ -864,6 +868,7 @@ async function tryOpenAICompat(url, models, apiKey, provider, prompt, attempts) 
     try {
       const r = await fetch(url, {
         method: 'POST',
+        signal: AbortSignal.timeout(20000),
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model, temperature: 0.2, stream: false,
@@ -921,19 +926,30 @@ function aiKey(provider) {
   return '';
 }
 
+// Self-hosted open-source LLM (Ollama / llama.cpp on Colab etc.) — OpenAI-compatible,
+// no API key, free. URL from LOCAL_LLM_URL env or per-request llm_url override.
+function localLlmBase() {
+  return (_llmUrlOverride || envKey('LOCAL_LLM_URL')).replace(/\/+$/, '');
+}
+function localLlmModels() {
+  const m = envKey('LOCAL_LLM_MODELS');
+  return m ? m.split(',').map(s => s.trim()).filter(Boolean) : ['llama3.2:3b'];
+}
+
 async function generateReport(maskedId, score, flags, ctx = {}, opts = {}) {
   const prompt = buildPrompt(maskedId, score, flags, ctx);
   const attempts = [];
   const keys_present = {};
-  for (const name of ['nvidia', 'groq', 'gemini']) keys_present[name] = !!aiKey(name);
+  for (const name of ['nvidia', 'groq', 'gemini', 'localllm']) keys_present[name] = name === 'localllm' ? !!localLlmBase() : !!aiKey(name);
   const all = [
+    ['localllm', () => localLlmBase() ? tryOpenAICompat(localLlmBase() + '/v1/chat/completions', localLlmModels(), 'local', 'localllm', prompt, attempts) : Promise.resolve(null)],
     ['groq', () => tryOpenAICompat(GROQ_URL, GROQ_MODELS, aiKey('groq'), 'groq', prompt, attempts)],
     ['gemini', () => tryGemini(GEMINI_MODELS, aiKey('gemini'), prompt, attempts)],
     ['nvidia', async () => tryOpenAICompat(NVIDIA_URL, await nvidiaModels(), aiKey('nvidia'), 'nvidia', prompt, attempts)],
   ];
   const chain = opts.force ? all.filter(([n]) => n === opts.force) : all;
   for (const [name, fn] of chain) {
-    if (!aiKey(name)) continue;
+    if (name === 'localllm' ? !localLlmBase() : !aiKey(name)) continue;
     const res = await fn();
     if (res) { res.attempts = attempts; res.keys_present = keys_present; return res; }
     console.warn(`[cascade] ${name} exhausted — failing over`);
@@ -1065,7 +1081,7 @@ async function adminAccounts() {
 module.exports = {
   getStore, storeMode, sha256, normGmail, envKey, genUid, genMaskedId, simUpiOf,
   getOrCreateAccount, findAccount, findAccountByUpi, getAccountById, accountIdOf,
-  recordApproved, recordBlocked, recentTransactions, setPbUrl,
+  recordApproved, recordBlocked, recentTransactions, setPbUrl, setLlmUrl,
   getTxnByMasked, overrideTxn, evaluate, RULES: RULE_DEFS, THRESHOLD,
   blockedCount, txnsSince, receiverStats, pseudoReceiverAgeDays,
   txnCount, seedHistory, accountTxns, adminAccounts, historyTransactions, transactionsByReceiver, recentGlobalTxns,

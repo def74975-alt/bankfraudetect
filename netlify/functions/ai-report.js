@@ -31,6 +31,7 @@ exports.handler = async (event) => {
   let body = {};
   try { body = JSON.parse(event.body || '{}'); } catch (e) { return L.json(400, { ok: false, error: 'invalid_json' }); }
   L.setPbUrl && L.setPbUrl(body.pb_url);
+  L.setLlmUrl && L.setLlmUrl(body.llm_url);
 
   const maskedId = (body.masked_id || '').trim();
   const score = parseInt(body.risk_score, 10) || 0;
@@ -57,7 +58,7 @@ exports.handler = async (event) => {
   }
 
   const t0 = Date.now();
-  const force = ['groq', 'gemini', 'nvidia'].includes(body.force_provider) ? body.force_provider : null;
+  const force = ['groq', 'gemini', 'nvidia', 'localllm'].includes(body.force_provider) ? body.force_provider : null;
   const result = await L.generateReport(maskedId, score, flags, ctx, { force });
   
   // Cache the result

@@ -295,10 +295,15 @@
       <div id="adminBody" class="hidden">
       <!-- Backend connector — paste PocketBase URL here instead of env vars -->
       <div class="card p-3 mb-3">
-        <div class="flex gap-2 items-center">
+        <div class="flex gap-2 items-center mb-2">
           <span class="text-xs font-bold whitespace-nowrap">☁ Backend</span>
           <input id="pbUrlInput" class="field flex-1 text-xs" placeholder="https://xxx.trycloudflare.com — empty = server default">
           <button onclick="savePbUrl()" class="btn-primary text-xs px-3 py-2 whitespace-nowrap">Connect</button>
+        </div>
+        <div class="flex gap-2 items-center">
+          <span class="text-xs font-bold whitespace-nowrap">🧠 LLM</span>
+          <input id="llmUrlInput" class="field flex-1 text-xs" placeholder="Ollama URL e.g. https://yyy.trycloudflare.com — empty = API keys">
+          <button onclick="saveLlmUrl()" class="btn-primary text-xs px-3 py-2 whitespace-nowrap">Connect</button>
         </div>
         <p id="pbStatus" class="text-[10px] text-gray-400 mt-1.5">sync: —</p>
       </div>
@@ -601,7 +606,9 @@ const SUSPICIOUS_UPIS=new Set(['scam.claim@ybl','fraud.doubler@wzrd','kyc.update
 const LOCAL_TX_KEY='fg_local_txns';
 const LOCAL_AI_KEY='fg_local_ai_reports';
 const PB_URL_KEY='fg_pb_url';
+const LLM_URL_KEY='fg_llm_url';
 let _pbUrl=localStorage.getItem(PB_URL_KEY)||''; // admin-set PocketBase URL (per-request override)
+let _llmUrl=localStorage.getItem(LLM_URL_KEY)||''; // admin-set self-hosted LLM URL (Ollama etc.)
 function getLocalTxns(){try{return JSON.parse(localStorage.getItem(LOCAL_TX_KEY)||'[]')}catch(e){return[]}}
 function saveLocalTxns(txns){localStorage.setItem(LOCAL_TX_KEY,JSON.stringify(txns.slice(0,50)))} // Keep last 50
 function getLocalAIReports(){try{return JSON.parse(localStorage.getItem(LOCAL_AI_KEY)||'{}')}catch(e){return{}}}
@@ -617,7 +624,7 @@ function downloadAiReport(){
   document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(a.href);
 }
 
-function _apiBody(b){const o={...(b||{})};if(_pbUrl)o.pb_url=_pbUrl;return JSON.stringify(o)}
+function _apiBody(b){const o={...(b||{})};if(_pbUrl)o.pb_url=_pbUrl;if(_llmUrl)o.llm_url=_llmUrl;return JSON.stringify(o)}
 async function api(p,b){
   if(USE_FUNCTIONS){
     const r=await fetch('/.netlify/functions/'+FN_MAP[p],{method:'POST',headers:{'Content-Type':'application/json'},body:_apiBody(b)});
@@ -647,6 +654,30 @@ async function savePbUrl(){
   _pbUrl=url;
   localStorage.setItem(PB_URL_KEY,_pbUrl);
   setTimeout(loadAdmin,900); // refresh → sync_backend line shows the live store
+}
+async function saveLlmUrl(){
+  const url=($('llmUrlInput').value||'').trim().replace(/\/+$/,'');
+  const st=$('pbStatus');
+  if(url){
+    st.textContent='handshake… pinging '+url+'/api/tags';
+    try{
+      const ac=new AbortController();const to=setTimeout(()=>ac.abort(),6000);
+      const h=await fetch(url+'/api/tags',{signal:ac.signal});
+      clearTimeout(to);
+      if(!h.ok)throw new Error('HTTP '+h.status);
+      const j=await h.json().catch(()=>({}));
+      const models=(j.models||[]).map(m=>m.name).join(', ')||'connected';
+      st.textContent='✓ LLM reachable — models: '+models+' · reports will use self-hosted first';
+    }catch(e){
+      st.textContent='✗ LLM unreachable ('+(e.name==='AbortError'?'timeout':e.message)+') — saving anyway, API-key cascade covers';
+    }
+  }else{
+    st.textContent='LLM cleared — API-key cascade only';
+  }
+  _llmUrl=url;
+  localStorage.setItem(LLM_URL_KEY,_llmUrl);
+  $('pbUrlInput').value=_pbUrl;
+  setTimeout(loadAdmin,900);
 }
 
 // ── Tabs ──
@@ -1302,6 +1333,7 @@ async function loadAdmin(){
 
   // Backend connector status
   $('pbUrlInput').value=_pbUrl;
+  $('llmUrlInput').value=_llmUrl;
   $('pbStatus').textContent='sync: '+(res.sync_backend||'?')+(res.sync_backend==='pocketbase'?' · PocketBase live':res.sync_backend&&res.sync_backend.includes('firestore')?' · Firebase fallback':'');
 
   const t=res.totals||{};
