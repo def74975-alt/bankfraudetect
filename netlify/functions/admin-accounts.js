@@ -9,6 +9,7 @@ exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return L.json(204, {});
   let body = {};
   try { body = JSON.parse(event.body || '{}'); } catch (e) { /* GET / empty body */ }
+  L.setPbUrl && L.setPbUrl(body.pb_url);
   const authed = body.password === ADMIN_PASSWORD;
   try {
     const data = await L.adminAccounts();

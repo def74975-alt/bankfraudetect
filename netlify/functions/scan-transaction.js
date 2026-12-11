@@ -5,6 +5,7 @@ exports.handler = async (event) => {
   const t0 = Date.now();
   let body = {};
   try { body = JSON.parse(event.body || '{}'); } catch (e) { return L.json(400, { ok: false, error: 'invalid_json' }); }
+  L.setPbUrl && L.setPbUrl(body.pb_url);
 
   const sender = body.sender_gmail || body.fake_account_no || body.uid || '';
   const account = await L.findAccount(sender);

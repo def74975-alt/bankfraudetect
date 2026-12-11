@@ -30,6 +30,7 @@ exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return L.json(204, {});
   let body = {};
   try { body = JSON.parse(event.body || '{}'); } catch (e) { return L.json(400, { ok: false, error: 'invalid_json' }); }
+  L.setPbUrl && L.setPbUrl(body.pb_url);
 
   const maskedId = (body.masked_id || '').trim();
   const score = parseInt(body.risk_score, 10) || 0;

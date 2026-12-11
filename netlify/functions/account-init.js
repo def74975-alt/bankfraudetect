@@ -4,6 +4,7 @@ exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return L.json(204, {});
   let body = {};
   try { body = JSON.parse(event.body || '{}'); } catch (e) { return L.json(400, { ok: false, error: 'invalid_json' }); }
+  L.setPbUrl && L.setPbUrl(body.pb_url);
   try {
     const account = await L.getOrCreateAccount(body.gmail || '', body.uid || body.preferred_uid || null);
     const accountId = L.accountIdOf(account);

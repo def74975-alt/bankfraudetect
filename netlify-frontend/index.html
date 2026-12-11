@@ -293,6 +293,15 @@
       </div>
 
       <div id="adminBody" class="hidden">
+      <!-- Backend connector — paste PocketBase URL here instead of env vars -->
+      <div class="card p-3 mb-3">
+        <div class="flex gap-2 items-center">
+          <span class="text-xs font-bold whitespace-nowrap">☁ Backend</span>
+          <input id="pbUrlInput" class="field flex-1 text-xs" placeholder="https://xxx.trycloudflare.com — empty = server default">
+          <button onclick="savePbUrl()" class="btn-primary text-xs px-3 py-2 whitespace-nowrap">Connect</button>
+        </div>
+        <p id="pbStatus" class="text-[10px] text-gray-400 mt-1.5">sync: —</p>
+      </div>
       <div class="grid grid-cols-2 gap-3 mb-4">
         <div class="card p-3 text-center">
           <p class="text-xs text-gray-500 uppercase">Accounts</p>
@@ -591,6 +600,8 @@ const SUSPICIOUS_UPIS=new Set(['scam.claim@ybl','fraud.doubler@wzrd','kyc.update
 // Local storage for transaction history + AI reports (reduces Firebase writes)
 const LOCAL_TX_KEY='fg_local_txns';
 const LOCAL_AI_KEY='fg_local_ai_reports';
+const PB_URL_KEY='fg_pb_url';
+let _pbUrl=localStorage.getItem(PB_URL_KEY)||''; // admin-set PocketBase URL (per-request override)
 function getLocalTxns(){try{return JSON.parse(localStorage.getItem(LOCAL_TX_KEY)||'[]')}catch(e){return[]}}
 function saveLocalTxns(txns){localStorage.setItem(LOCAL_TX_KEY,JSON.stringify(txns.slice(0,50)))} // Keep last 50
 function getLocalAIReports(){try{return JSON.parse(localStorage.getItem(LOCAL_AI_KEY)||'{}')}catch(e){return{}}}
@@ -606,13 +617,19 @@ function downloadAiReport(){
   document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(a.href);
 }
 
+function _apiBody(b){const o={...(b||{})};if(_pbUrl)o.pb_url=_pbUrl;return JSON.stringify(o)}
 async function api(p,b){
   if(USE_FUNCTIONS){
-    const r=await fetch('/.netlify/functions/'+FN_MAP[p],{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+    const r=await fetch('/.netlify/functions/'+FN_MAP[p],{method:'POST',headers:{'Content-Type':'application/json'},body:_apiBody(b)});
     return r.json();
   }
-  const r=await fetch(API_BASE+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+  const r=await fetch(API_BASE+p,{method:'POST',headers:{'Content-Type':'application/json'},body:_apiBody(b)});
   return r.json();
+}
+function savePbUrl(){
+  _pbUrl=($('pbUrlInput').value||'').trim().replace(/\/+$/,'');
+  localStorage.setItem(PB_URL_KEY,_pbUrl);
+  loadAdmin();
 }
 
 // ── Tabs ──
@@ -1265,7 +1282,11 @@ async function loadAdmin(){
   const res=await api('/admin/accounts',{password:adminPw});
   if(!res||!res.authed){adminUnlocked=false;$('adminBody').classList.add('hidden');$('adminLock').classList.remove('hidden');return}
   if(!res.ok){$('uidGrid').innerHTML='<p class="text-red-500 text-sm">Failed to load</p>';return}
-  
+
+  // Backend connector status
+  $('pbUrlInput').value=_pbUrl;
+  $('pbStatus').textContent='sync: '+(res.sync_backend||'?')+(res.sync_backend==='pocketbase'?' · PocketBase live':res.sync_backend&&res.sync_backend.includes('firestore')?' · Firebase fallback':'');
+
   const t=res.totals||{};
   const ps=res.pool_stats||{};
   $('statAccounts').textContent=t.accounts??0;

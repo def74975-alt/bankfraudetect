@@ -15,6 +15,12 @@ const crypto = require('crypto');
 let _store = null;
 let _storeTried = false;
 let _storeError = null;
+// Runtime PocketBase URL override — sent per-request by the admin UI so the
+// backend URL can change (e.g. new Colab tunnel) without env var redeploys.
+let _pbUrlOverride = null;
+function setPbUrl(u) {
+  _pbUrlOverride = (u || '').trim().replace(/\/+$/, '') || null;
+}
 const _mem = { accounts: new Map(), txns: new Map(), pool: new Map() }; // gmailHash -> account, maskedId -> txn, uid -> {gmail,claimed_at}
 const POOL_SIZE = 50;
 const INITIAL_BALANCE = 40000; // ₹40,000 normal UPI budget
@@ -26,14 +32,17 @@ function envKey(name) {
 
 // Minimal unified Firestore interface over admin SDK / web SDK.
 async function getStore() {
-  if (_store || _storeTried) return _store;
+  const wantPb = (_pbUrlOverride || envKey('POCKETBASE_URL')).replace(/\/+$/, '');
+  if (_store && _store._for === wantPb) return _store;
   _storeTried = true;
+  _store = null;
+  _storeError = null;
 
   const saJson = envKey('FIREBASE_SERVICE_ACCOUNT_JSON');
   const apiKey = envKey('FIREBASE_API_KEY');
   const projectId = envKey('FIREBASE_PROJECT_ID');
   const appId = envKey('FIREBASE_APP_ID');
-  const pbUrl = envKey('POCKETBASE_URL').replace(/\/+$/, '');
+  const pbUrl = wantPb;
 
   // ── PocketBase store (primary) — open-source BaaS, hosted anywhere ──
   // Collections: accounts, transactions, uid_pool. Our Firestore-style doc id
@@ -42,6 +51,12 @@ async function getStore() {
   // public API rules (empty rules) — see AGENT.md.
   if (pbUrl) {
     try {
+      // Health check — a dead tunnel/Colab session falls back to Firebase
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 4000);
+      const health = await fetch(`${pbUrl}/api/health`, { signal: ac.signal }).catch(() => null);
+      clearTimeout(timer);
+      if (!health || !health.ok) throw new Error(`unreachable (health ${health ? health.status : 'timeout'})`);
       const req = async (path, opts = {}) => {
         const r = await fetch(`${pbUrl}${path}`, {
           method: opts.method || 'GET',
@@ -128,6 +143,7 @@ async function getStore() {
           }
         },
       };
+      _store._for = wantPb;
       return _store;
     } catch (e) {
       _storeError = `pocketbase: ${e.message}`;
@@ -169,6 +185,7 @@ async function getStore() {
           });
         },
       };
+      _store._for = wantPb;
       return _store;
     }
 
@@ -265,6 +282,7 @@ async function getStore() {
           }
         },
       };
+      _store._for = wantPb;
       return _store;
     }
   } catch (e) {
@@ -1047,7 +1065,7 @@ async function adminAccounts() {
 module.exports = {
   getStore, storeMode, sha256, normGmail, envKey, genUid, genMaskedId, simUpiOf,
   getOrCreateAccount, findAccount, findAccountByUpi, getAccountById, accountIdOf,
-  recordApproved, recordBlocked, recentTransactions,
+  recordApproved, recordBlocked, recentTransactions, setPbUrl,
   getTxnByMasked, overrideTxn, evaluate, RULES: RULE_DEFS, THRESHOLD,
   blockedCount, txnsSince, receiverStats, pseudoReceiverAgeDays,
   txnCount, seedHistory, accountTxns, adminAccounts, historyTransactions, transactionsByReceiver, recentGlobalTxns,
