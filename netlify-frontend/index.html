@@ -282,18 +282,7 @@
 
     <!-- Admin Tab -->
     <div id="tab-admin" class="hidden">
-      <!-- Password lock -->
-      <div id="adminLock" class="card p-6 text-center">
-        <div class="text-4xl mb-3">🔒</div>
-        <h3 class="font-bold mb-1">Admin Control Locked</h3>
-        <p class="text-xs text-gray-500 mb-4">Enter admin password to view accounts & live feed</p>
-        <input id="adminPw" type="password" class="field text-center tracking-widest" placeholder="••••••" onkeydown="if(event.key==='Enter')unlockAdmin()">
-        <button onclick="unlockAdmin()" class="btn-primary mt-3">Unlock</button>
-        <div id="adminPwErr" class="text-red-500 text-xs mt-2 hidden">Incorrect password</div>
-      </div>
-
-      <div id="adminBody" class="hidden">
-      <!-- Backend connector — paste PocketBase URL here instead of env vars -->
+      <!-- Backend connector — visible BEFORE unlock so a dead Firebase can't block PocketBase setup -->
       <div class="card p-3 mb-3">
         <div class="flex gap-2 items-center mb-2">
           <span class="text-xs font-bold whitespace-nowrap">☁ Backend</span>
@@ -307,6 +296,17 @@
         </div>
         <p id="pbStatus" class="text-[10px] text-gray-400 mt-1.5">sync: —</p>
       </div>
+      <!-- Password lock -->
+      <div id="adminLock" class="card p-6 text-center">
+        <div class="text-4xl mb-3">🔒</div>
+        <h3 class="font-bold mb-1">Admin Control Locked</h3>
+        <p class="text-xs text-gray-500 mb-4">Enter admin password to view accounts & live feed</p>
+        <input id="adminPw" type="password" class="field text-center tracking-widest" placeholder="••••••" onkeydown="if(event.key==='Enter')unlockAdmin()">
+        <button onclick="unlockAdmin()" class="btn-primary mt-3">Unlock</button>
+        <div id="adminPwErr" class="text-red-500 text-xs mt-2 hidden">Incorrect password</div>
+      </div>
+
+      <div id="adminBody" class="hidden">
       <div class="grid grid-cols-2 gap-3 mb-4">
         <div class="card p-3 text-center">
           <p class="text-xs text-gray-500 uppercase">Accounts</p>
@@ -686,7 +686,7 @@ function showTab(t){
   ['pay','history','admin'].forEach(tab=>$('tab-'+tab).classList.toggle('hidden',tab!==t));
   document.querySelectorAll('.tab-item').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));
   if(t==='history')loadHistory();
-  if(t==='admin'&&adminUnlocked)loadAdmin();
+  if(t==='admin'){ $('pbUrlInput').value=_pbUrl; $('llmUrlInput').value=_llmUrl; if(adminUnlocked)loadAdmin(); }
 }
 
 // ── Auth ──
