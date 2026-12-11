@@ -13,16 +13,19 @@ exports.handler = async (event) => {
   const authed = body.password === ADMIN_PASSWORD;
   try {
     const data = await L.adminAccounts();
+    // Report the store that ACTUALLY resolved (health-checked), not just env hints
+    const resolved = (await L.getStore())?.mode || 'memory-fallback';
+    const modeLabel = resolved === 'pocketbase' ? 'pocketbase' : resolved === 'memory-fallback' || !resolved ? 'memory-fallback' : 'firestore';
     if (!authed) {
       return L.json(200, {
         ok: true, authed: false,
         pool: data.pool, pool_stats: data.pool_stats,
-        sync_backend: L.storeMode(),
+        sync_backend: modeLabel,
       });
     }
     return L.json(200, {
       ok: true, authed: true,
-      sync_backend: L.storeMode(), firebase_project: (process.env.FIREBASE_PROJECT_ID || '').trim() || null,
+      sync_backend: modeLabel, firebase_project: (process.env.FIREBASE_PROJECT_ID || '').trim() || null,
       store_debug: L.storeDebug(), ...data,
     });
   } catch (e) {
