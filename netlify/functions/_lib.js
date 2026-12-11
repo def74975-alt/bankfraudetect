@@ -143,9 +143,10 @@ async function getStore() {
   _storeError = null;
 
   const saJson = envKey('FIREBASE_SERVICE_ACCOUNT_JSON');
-  const apiKey = envKey('FIREBASE_API_KEY');
-  const projectId = envKey('FIREBASE_PROJECT_ID');
-  const appId = envKey('FIREBASE_APP_ID');
+  // Accept both plain and VITE_-prefixed names (users often paste web-config style vars)
+  const apiKey = envKey('FIREBASE_API_KEY') || envKey('VITE_FIREBASE_API_KEY');
+  const projectId = envKey('FIREBASE_PROJECT_ID') || envKey('VITE_FIREBASE_PROJECT_ID');
+  const appId = envKey('FIREBASE_APP_ID') || envKey('VITE_FIREBASE_APP_ID');
   const pbUrl = wantPb;
 
   // ── PocketBase store (primary) — open-source BaaS, hosted anywhere ──
@@ -402,7 +403,7 @@ function storeDebug() {
     hasStore: !!_store, tried: _storeTried, error: _storeError,
     pocketbase: !!envKey('POCKETBASE_URL'),
     saJson: !!envKey('FIREBASE_SERVICE_ACCOUNT_JSON'),
-    webConfig: !!(envKey('FIREBASE_API_KEY') && envKey('FIREBASE_PROJECT_ID') && envKey('FIREBASE_APP_ID')),
+    webConfig: !!((envKey('FIREBASE_API_KEY') || envKey('VITE_FIREBASE_API_KEY')) && (envKey('FIREBASE_PROJECT_ID') || envKey('VITE_FIREBASE_PROJECT_ID')) && (envKey('FIREBASE_APP_ID') || envKey('VITE_FIREBASE_APP_ID'))),
   };
 }
 
@@ -1085,7 +1086,7 @@ function storeMode() {
   // cheap sync hint for status text; actual store resolves lazily
   if (envKey('POCKETBASE_URL')) return 'pocketbase';
   if (envKey('FIREBASE_SERVICE_ACCOUNT_JSON')) return 'firestore-admin';
-  if (envKey('FIREBASE_API_KEY') && envKey('FIREBASE_PROJECT_ID') && envKey('FIREBASE_APP_ID')) return 'firestore';
+  if ((envKey('FIREBASE_API_KEY') || envKey('VITE_FIREBASE_API_KEY')) && (envKey('FIREBASE_PROJECT_ID') || envKey('VITE_FIREBASE_PROJECT_ID')) && (envKey('FIREBASE_APP_ID') || envKey('VITE_FIREBASE_APP_ID'))) return 'firestore';
   return 'memory-fallback';
 }
 
